@@ -627,11 +627,10 @@
           <input id="watchName" placeholder="备注名称（可选）" autocomplete="off">
           <button id="watchAdd" type="button">添加</button>
           <button id="watchRefresh" class="ghost" type="button">刷新</button>
-          <button id="watchBatchAnalyze" class="ghost" type="button">批量分析</button>
           <button id="watchBatchRemove" class="ghost" type="button">批量删除</button>
         </div>
       </summary>
-      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；首个代码为默认行情；点击行加载K线，勾选后可批量分析或删除</div>
+      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；首个代码为默认行情；点击行加载K线，勾选后可批量删除</div>
       <div class="leaders-table-wrap">
         <table>
           <thead>
@@ -1464,7 +1463,7 @@
           '</tr>';
       });
       $('forecastBody').innerHTML = rows.join('');
-      $('forecastUnit').textContent = '（步长 ' + fmtPrice(step) + data.unit + ' / 根）';
+      $('forecastUnit').textContent = '（未来 1 / 2 / 3 根 · ' + data.unit + '）';
     }
     function render(data) {
       hasData = true;
@@ -1830,7 +1829,7 @@
         }).join('');
         $('watchCheckAll').checked = false;
         $('watchBody').innerHTML = rows || '<tr><td colspan="6" class="table-empty">暂无自选股，分析过的股票会自动加入</td></tr>';
-        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 首个代码为默认行情 · 点击行加载，勾选后可批量分析或删除';
+        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 首个代码为默认行情 · 点击行加载，勾选后可批量删除';
       } catch (error) {
         $('watchBody').innerHTML = '<tr><td colspan="6" class="table-empty">自选股加载失败：' + escapeHtml(error.message) + '</td></tr>';
       }
@@ -1897,29 +1896,6 @@
         setStatus('已批量删除 ' + (result.removed ?? symbols.length) + ' 只自选股', 'ok');
       } catch (error) {
         setStatus('批量删除失败：' + error.message, 'error');
-      } finally {
-        button.disabled = false;
-      }
-    }
-
-    async function batchAnalyzeWatch() {
-      const symbols = selectedWatchSymbols();
-      if (!symbols.length) {
-        setStatus('请先勾选要分析的自选股', 'error');
-        return;
-      }
-      const button = $('watchBatchAnalyze');
-      button.disabled = true;
-      try {
-        for (let index = 0; index < symbols.length; index += 1) {
-          const symbol = symbols[index];
-          $('symbol').value = symbol;
-          setStatus('批量分析 ' + (index + 1) + '/' + symbols.length + '：' + symbol, 'loading');
-          await load(symbol);
-        }
-        setStatus('批量分析完成：已加载 ' + symbols.length + ' 只自选股', 'ok');
-      } catch (error) {
-        setStatus('批量分析失败：' + error.message, 'error');
       } finally {
         button.disabled = false;
       }
@@ -2985,7 +2961,6 @@
         input.checked = event.target.checked;
       });
     });
-    $('watchBatchAnalyze').addEventListener('click', batchAnalyzeWatch);
     $('watchBatchRemove').addEventListener('click', batchRemoveWatch);
     $('watchBody').addEventListener('click', (event) => {
       const removeButton = event.target.closest('button[data-remove]');
