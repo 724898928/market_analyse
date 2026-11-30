@@ -434,6 +434,13 @@
       border-left: 3px solid var(--accent);
       color: var(--muted);
     }
+    #noteEditor img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 8px 0;
+      border-radius: 6px;
+    }
     .note-editor-foot {
       display: flex;
       flex-wrap: wrap;
@@ -498,6 +505,13 @@
       overflow-x: auto;
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.04);
+    }
+    .note-view-content img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 8px 0;
+      border-radius: 6px;
     }
     .note-view-content mark { color: inherit; background: #facc15; }
     .notes-empty {
@@ -833,7 +847,7 @@
       <div class="notes-head">
         <div>
           <h2>心得铁律</h2>
-          <p class="hint">记录交易心得与纪律 · 内容保存在本地 SQLite 数据库 · 可新增、修改、删除</p>
+          <p class="hint">记录交易心得与纪律 · 内容保存在本地 SQLite 数据库 · 支持富文本样式与嵌入图片 · 可新增、修改、删除</p>
         </div>
         <div class="notes-actions">
           <button id="noteNew" type="button">新建笔记</button>
@@ -888,6 +902,7 @@
                 <label class="note-color" title="字体颜色">A
                   <input id="noteColor" type="color" value="#e5e7eb">
                 </label>
+                <button type="button" id="noteImageBtn" title="插入图片">插入图片</button>
                 <span class="toolbar-divider"></span>
                 <button type="button" data-command="insertUnorderedList" title="无序列表">• 列表</button>
                 <button type="button" data-command="insertOrderedList" title="有序列表">1. 列表</button>
@@ -899,6 +914,7 @@
               <div id="noteEditor" contenteditable="true" role="textbox" aria-multiline="true"
                 data-placeholder="写下你的交易心得、纪律与复盘…"></div>
             </div>
+            <input id="noteImageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple hidden>
             <div class="note-editor-foot">
               <span id="noteMeta" class="hint"></span>
               <div class="note-editor-actions">
@@ -1866,20 +1882,22 @@
     }
 
     const NOTE_ALLOWED_TAGS = new Set([
-      'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SPAN', 'FONT', 'DIV', 'P', 'BR',
+      'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SPAN', 'FONT', 'DIV', 'P', 'BR', 'IMG',
       'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'CODE', 'MARK',
     ]);
     const NOTE_BLOCKED_TAGS = new Set([
-      'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'IMG', 'VIDEO', 'AUDIO',
+      'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'VIDEO', 'AUDIO',
       'SVG', 'MATH', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT',
     ]);
     const NOTE_ALLOWED_STYLES = new Set([
       'color', 'background-color', 'font-size', 'font-weight', 'font-style',
       'text-decoration', 'text-decoration-line', 'text-align', 'line-height',
+      'width', 'max-width', 'height', 'border-radius',
     ]);
+    const NOTE_IMAGE_SRC = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[a-z0-9+/=]+$/i;
 
     function looksLikeNoteHtml(value) {
-      return /<\/?(?:b|strong|i|em|u|s|strike|span|font|div|p|br|ul|ol|li|h[1-6]|blockquote|pre|code|mark)\b[^>]*>/i
+      return /<\/?(?:b|strong|i|em|u|s|strike|span|font|div|p|br|img|ul|ol|li|h[1-6]|blockquote|pre|code|mark)\b[^>]*>/i
         .test(String(value || ''));
     }
 
@@ -1921,6 +1939,12 @@
               }
               if (safe.length) child.setAttribute('style', safe.join(';'));
               else child.removeAttribute('style');
+            } else if (tag === 'IMG' && name === 'src') {
+              if (!NOTE_IMAGE_SRC.test(attribute.value)) child.removeAttribute(attribute.name);
+            } else if (tag === 'IMG' && (name === 'alt' || name === 'title')) {
+              continue;
+            } else if (tag === 'IMG' && (name === 'width' || name === 'height')) {
+              if (!/^\d{1,5}$/.test(attribute.value)) child.removeAttribute(attribute.name);
             } else if (tag === 'FONT' && name === 'color') {
               continue;
             } else if (tag === 'FONT' && name === 'size') {
@@ -1928,6 +1952,10 @@
             } else {
               child.removeAttribute(attribute.name);
             }
+          }
+          if (tag === 'IMG' && !child.getAttribute('src')) {
+            child.remove();
+            continue;
           }
           sanitize(child);
         }
@@ -1945,14 +1973,15 @@
     function notePreviewText(value) {
       const text = String(value || '');
       if (!text) return '（空笔记）';
-      const plain = looksLikeNoteHtml(text)
-        ? (() => {
-          const template = document.createElement('template');
-          template.innerHTML = sanitizeNoteHtml(text).replace(/<br\s*\/?>/gi, ' ');
-          return template.content.textContent || '';
-        })()
-        : text;
-      return plain.replace(/\s+/g, ' ').trim().slice(0, 60) || '（空笔记）';
+      if (!looksLikeNoteHtml(text)) {
+        return text.replace(/\s+/g, ' ').trim().slice(0, 60) || '（空笔记）';
+      }
+      const safe = sanitizeNoteHtml(text);
+      const template = document.createElement('template');
+      template.innerHTML = safe.replace(/<br\s*\/?>/gi, ' ');
+      const plain = (template.content.textContent || '').replace(/\s+/g, ' ').trim();
+      if (plain) return plain.slice(0, 60);
+      return /<img\b/i.test(safe) ? '（含图片）' : '（空笔记）';
     }
 
     const notesState = {
@@ -2011,7 +2040,10 @@
     function restoreNoteSelection() {
       const editor = $('noteEditor');
       editor.focus();
-      if (!noteSavedRange) return;
+      if (!noteSavedRange) {
+        placeCaretAtEnd(editor);
+        return;
+      }
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(noteSavedRange);
@@ -2024,6 +2056,71 @@
       document.execCommand(command, false, value);
       saveNoteSelection();
       markNoteDirty();
+    }
+
+    function readNoteImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取图片失败'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function loadNoteImage(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('图片解析失败'));
+        image.src = dataUrl;
+      });
+    }
+
+    async function prepareNoteImage(file) {
+      if (!/^image\/(?:png|jpe?g|gif|webp|bmp)$/i.test(file.type)) {
+        throw new Error('仅支持 PNG / JPEG / GIF / WebP / BMP 图片');
+      }
+      if (file.size > 10 * 1024 * 1024) throw new Error('单张图片不能超过 10MB');
+      const dataUrl = await readNoteImageFile(file);
+      if (file.type === 'image/gif') return dataUrl;
+      const image = await loadNoteImage(dataUrl);
+      const maxWidth = 1400;
+      if (image.naturalWidth <= maxWidth && file.size <= 2 * 1024 * 1024) return dataUrl;
+      const scale = Math.min(1, maxWidth / image.naturalWidth);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) return dataUrl;
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      return canvas.toDataURL(type, 0.88);
+    }
+
+    async function insertNoteImage(file) {
+      const noteId = notesState.currentId;
+      if (noteId == null) return;
+      try {
+        setNoteStatus('正在处理图片…', 'loading');
+        const dataUrl = await prepareNoteImage(file);
+        if (!dataUrl) throw new Error('图片内容为空');
+        if (notesState.currentId !== noteId || $('noteForm').classList.contains('hidden')) return;
+        restoreNoteSelection();
+        const alt = escapeHtml(file.name || '笔记图片');
+        document.execCommand('insertHTML', false, '<img src="' + dataUrl + '" alt="' + alt + '">');
+        saveNoteSelection();
+        markNoteDirty();
+        setNoteStatus('图片已插入，保存笔记后生效', '');
+      } catch (error) {
+        setNoteStatus('插入图片失败：' + error.message, 'error');
+      }
+    }
+
+    async function insertNoteImageFiles(files) {
+      for (const file of files) {
+        if (!file || !String(file.type || '').startsWith('image/')) continue;
+        await insertNoteImage(file);
+      }
     }
 
     function renderNoteList() {
@@ -2651,6 +2748,23 @@
     $('noteEditor').addEventListener('paste', (event) => {
       const data = event.clipboardData;
       if (!data) return;
+      const imageFiles = [];
+      for (const item of Array.from(data.items || [])) {
+        if (item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) imageFiles.push(file);
+        }
+      }
+      if (!imageFiles.length) {
+        for (const file of Array.from(data.files || [])) {
+          if (String(file.type || '').startsWith('image/')) imageFiles.push(file);
+        }
+      }
+      if (imageFiles.length) {
+        event.preventDefault();
+        insertNoteImageFiles(imageFiles);
+        return;
+      }
       const html = data.getData('text/html');
       const text = data.getData('text/plain');
       if (html) {
@@ -2682,6 +2796,12 @@
     });
     $('noteColor').addEventListener('input', () => {
       execNoteCommand('foreColor', $('noteColor').value);
+    });
+    $('noteImageBtn').addEventListener('click', () => $('noteImageInput').click());
+    $('noteImageInput').addEventListener('change', () => {
+      const files = Array.from($('noteImageInput').files || []);
+      $('noteImageInput').value = '';
+      insertNoteImageFiles(files);
     });
     document.addEventListener('selectionchange', () => {
       if (currentPage !== 'notes' || $('noteForm').classList.contains('hidden')) return;

@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -69,6 +69,7 @@ async fn main() {
         .route("/api/notes/add", post(api_note_add))
         .route("/api/notes/update", post(api_note_update))
         .route("/api/notes/remove", post(api_note_remove))
+        .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
         .with_state(AppState { http });
 
     let port = std::env::var("PORT")
