@@ -27,7 +27,29 @@
       max-width: 1320px;
       margin: 0 auto;
       padding: 28px 20px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
     }
+    .header-brand { display: flex; flex-direction: column; min-width: 0; }
+    .header-nav { display: flex; align-items: center; gap: 20px; flex-shrink: 0; }
+    .header-nav-btn {
+      height: auto;
+      padding: 0;
+      margin: 0;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      color: var(--text);
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      line-height: 1.15;
+      white-space: nowrap;
+    }
+    .header-nav-btn:hover { color: var(--accent); filter: none; }
+    .header-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
     h1 { margin: 0; font-size: 26px; letter-spacing: 0.5px; }
     header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
     main {
@@ -246,6 +268,260 @@
     .page-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .page-ellipsis { color: var(--muted); font-size: 12px; padding: 0 2px; }
+    .notes-page { padding: 16px; }
+    .notes-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    .notes-head h2 { margin: 0; font-size: 18px; }
+    .notes-head .hint { margin: 4px 0 0; }
+    .notes-actions { display: flex; align-items: center; gap: 10px; }
+    .notes-status { padding: 0 2px 10px; }
+    .notes-layout {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      gap: 16px;
+      min-height: 560px;
+    }
+    .notes-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      padding-right: 16px;
+      border-right: 1px solid var(--border);
+    }
+    .notes-count { padding: 2px; }
+    .note-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 62vh;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .note-item {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      width: 100%;
+      height: auto;
+      padding: 9px 11px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--text);
+      font-weight: 400;
+      text-align: left;
+    }
+    .note-item:hover { background: rgba(59, 130, 246, 0.08); filter: none; }
+    .note-item.active { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.4); }
+    .note-item-title {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .note-item-preview {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .note-item-time { color: #6b7280; font-size: 11px; }
+    .notes-list-empty { padding: 14px 4px; color: var(--muted); font-size: 12px; }
+    .notes-editor { display: flex; flex-direction: column; min-width: 0; }
+    .note-form { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 480px; }
+    .note-form label { width: 100%; }
+    #noteTitle { height: 42px; font-size: 16px; font-weight: 600; }
+    .note-editor-shell {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 380px;
+      overflow: hidden;
+      border: 1px solid #273244;
+      border-radius: 8px;
+      background: #0b1220;
+    }
+    .note-editor-shell:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+    }
+    .note-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .note-toolbar button {
+      min-width: 30px;
+      height: 28px;
+      padding: 0 7px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .note-toolbar button:hover { background: rgba(59, 130, 246, 0.14); filter: none; }
+    .note-toolbar select {
+      height: 28px;
+      padding: 0 6px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .note-toolbar .note-color {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 5px;
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .note-toolbar .note-color:hover { background: rgba(59, 130, 246, 0.14); }
+    .note-toolbar input[type="color"] {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+    }
+    .note-toolbar .toolbar-divider { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
+    #noteEditor {
+      flex: 1;
+      min-height: 330px;
+      padding: 14px;
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.8;
+      outline: none;
+    }
+    #noteEditor:empty::before {
+      content: attr(data-placeholder);
+      color: #6b7280;
+      pointer-events: none;
+    }
+    #noteEditor h1, #noteEditor h2, #noteEditor h3 {
+      margin: 0.5em 0 0.3em;
+      line-height: 1.4;
+    }
+    #noteEditor ul, #noteEditor ol { padding-left: 22px; }
+    #noteEditor blockquote {
+      margin: 8px 0;
+      padding: 4px 12px;
+      border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+    .note-editor-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .note-editor-actions { display: flex; gap: 10px; }
+    button.danger { background: transparent; border-color: rgba(239, 68, 68, 0.5); color: #f87171; }
+    button.danger:hover { background: rgba(239, 68, 68, 0.1); filter: none; }
+    .note-view {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      height: 100%;
+      min-height: 480px;
+    }
+    .note-view-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .note-view-head h3 {
+      margin: 0;
+      overflow-wrap: anywhere;
+      font-size: 20px;
+      line-height: 1.4;
+    }
+    .note-view-actions { display: flex; flex-shrink: 0; gap: 10px; }
+    .note-view-actions button { height: 32px; padding: 0 14px; font-size: 12px; }
+    .note-view-meta { font-size: 12px; }
+    .note-view-content {
+      flex: 1;
+      min-height: 380px;
+      padding: 16px;
+      overflow-wrap: anywhere;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(11, 18, 32, 0.6);
+      font-size: 14px;
+      line-height: 1.8;
+    }
+    .note-view-content:empty::before {
+      content: '（空笔记）';
+      color: #6b7280;
+    }
+    .note-view-content h1, .note-view-content h2, .note-view-content h3 {
+      margin: 0.5em 0 0.3em;
+      line-height: 1.4;
+    }
+    .note-view-content ul, .note-view-content ol { padding-left: 22px; }
+    .note-view-content blockquote {
+      margin: 8px 0;
+      padding: 4px 12px;
+      border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+    .note-view-content pre {
+      padding: 10px;
+      overflow-x: auto;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .note-view-content mark { color: inherit; background: #facc15; }
+    .notes-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 480px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 820px) {
+      .notes-layout { grid-template-columns: 1fr; min-height: 0; }
+      .notes-sidebar { padding: 0 0 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+      .note-list { max-height: 220px; }
+      .note-form { min-height: 0; }
+      .note-editor-shell { min-height: 300px; }
+      #noteEditor { min-height: 250px; }
+      .note-view { min-height: 0; }
+      .note-view-content { min-height: 280px; }
+      .header-nav-btn { font-size: 20px; }
+      h1 { font-size: 22px; }
+    }
     @media (max-width: 720px) {
       #symbol { width: 100%; }
       .chart { height: 340px; }
@@ -257,11 +533,17 @@
 </head>
 <body>
   <header>
-    <h1>K线导数分析器</h1>
-    <p>按真实时间间隔计算 MA5 / MA10 / MA20 均线的一阶导数与二阶导数，辅助观察趋势速度与加速度</p>
+    <div class="header-brand">
+      <h1>K线导数分析器</h1>
+      <p>按真实时间间隔计算 MA5 / MA10 / MA20 均线的一阶导数与二阶导数，辅助观察趋势速度与加速度</p>
+    </div>
+    <div class="header-nav">
+      <button id="notesNav" class="header-nav-btn" type="button">心得铁律</button>
+      <button id="backNav" class="header-nav-btn hidden" type="button">返回分析器</button>
+    </div>
   </header>
 
-  <main>
+  <main id="analysisMain">
     <section class="panel controls">
       <label>股票代码
         <input id="symbol" value="sh600000" placeholder="sh600000 / 000001 / hk00700 / usAAPL" autocomplete="off">
@@ -543,6 +825,91 @@
         <li><strong>任务筛选</strong>：在「每日龙头股」面板中切换到「任务筛选」，按最近均线动量筛选 MA5 上行、MA10 下行、MA20 下行的股票，并展示短期预测方向与数值。</li>
         <li><strong>富途牛牛</strong>：需设置环境变量 <code>FUTU_ACCESS_TOKEN</code>（或 <code>FUTU_TOKEN</code>）为 OAuth access_token，具备 <code>quote:read</code> 权限；未配置时选择“富途牛牛”会返回错误。仅用于学习研究，不构成任何投资建议。</li>
       </ul>
+    </section>
+  </main>
+
+  <main id="notesMain" class="hidden">
+    <section class="panel notes-page">
+      <div class="notes-head">
+        <div>
+          <h2>心得铁律</h2>
+          <p class="hint">记录交易心得与纪律 · 内容保存在本地 SQLite 数据库 · 可新增、修改、删除</p>
+        </div>
+        <div class="notes-actions">
+          <button id="noteNew" type="button">新建笔记</button>
+          <button id="noteRefresh" class="ghost" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="noteStatus" class="status notes-status"></div>
+      <div class="notes-layout">
+        <aside class="notes-sidebar">
+          <div id="noteCount" class="hint notes-count">正在加载笔记…</div>
+          <div id="noteList" class="note-list"></div>
+        </aside>
+        <div class="notes-editor">
+          <div id="noteEmpty" class="notes-empty">暂无笔记，点击“新建笔记”开始记录。</div>
+          <div id="noteView" class="note-view hidden">
+            <div class="note-view-head">
+              <h3 id="noteViewTitle"></h3>
+              <div class="note-view-actions">
+                <button id="noteEdit" class="ghost" type="button">编辑</button>
+                <button id="noteViewDelete" class="danger" type="button">删除</button>
+              </div>
+            </div>
+            <div id="noteViewMeta" class="hint note-view-meta"></div>
+            <div id="noteViewContent" class="note-view-content"></div>
+          </div>
+          <div id="noteForm" class="note-form hidden">
+            <label>标题
+              <input id="noteTitle" maxlength="120" placeholder="笔记标题" autocomplete="off">
+            </label>
+            <div class="note-editor-shell">
+              <div id="noteToolbar" class="note-toolbar">
+                <button type="button" data-command="bold" title="加粗（Ctrl+B）"><b>B</b></button>
+                <button type="button" data-command="italic" title="斜体（Ctrl+I）"><i>I</i></button>
+                <button type="button" data-command="underline" title="下划线（Ctrl+U）"><u>U</u></button>
+                <button type="button" data-command="strikeThrough" title="删除线"><s>S</s></button>
+                <span class="toolbar-divider"></span>
+                <select id="noteBlock" title="段落格式">
+                  <option value="p">正文</option>
+                  <option value="h2">标题</option>
+                  <option value="h3">小标题</option>
+                  <option value="blockquote">引用</option>
+                </select>
+                <select id="noteFontSize" title="字号">
+                  <option value="">字号</option>
+                  <option value="2">小</option>
+                  <option value="3">正常</option>
+                  <option value="4">中</option>
+                  <option value="5">大</option>
+                  <option value="6">特大</option>
+                  <option value="7">超大</option>
+                </select>
+                <label class="note-color" title="字体颜色">A
+                  <input id="noteColor" type="color" value="#e5e7eb">
+                </label>
+                <span class="toolbar-divider"></span>
+                <button type="button" data-command="insertUnorderedList" title="无序列表">• 列表</button>
+                <button type="button" data-command="insertOrderedList" title="有序列表">1. 列表</button>
+                <button type="button" data-command="justifyLeft" title="左对齐">左对齐</button>
+                <button type="button" data-command="justifyCenter" title="居中">居中</button>
+                <button type="button" data-command="justifyRight" title="右对齐">右对齐</button>
+                <button type="button" data-command="removeFormat" title="清除格式">清除格式</button>
+              </div>
+              <div id="noteEditor" contenteditable="true" role="textbox" aria-multiline="true"
+                data-placeholder="写下你的交易心得、纪律与复盘…"></div>
+            </div>
+            <div class="note-editor-foot">
+              <span id="noteMeta" class="hint"></span>
+              <div class="note-editor-actions">
+                <button id="noteSave" type="button">保存</button>
+                <button id="noteCancel" class="ghost" type="button">取消</button>
+                <button id="noteDelete" class="danger" type="button">删除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -1497,6 +1864,424 @@
         setStatus('删除自选股失败：' + error.message, 'error');
       }
     }
+
+    const NOTE_ALLOWED_TAGS = new Set([
+      'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SPAN', 'FONT', 'DIV', 'P', 'BR',
+      'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'CODE', 'MARK',
+    ]);
+    const NOTE_BLOCKED_TAGS = new Set([
+      'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'IMG', 'VIDEO', 'AUDIO',
+      'SVG', 'MATH', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT',
+    ]);
+    const NOTE_ALLOWED_STYLES = new Set([
+      'color', 'background-color', 'font-size', 'font-weight', 'font-style',
+      'text-decoration', 'text-decoration-line', 'text-align', 'line-height',
+    ]);
+
+    function looksLikeNoteHtml(value) {
+      return /<\/?(?:b|strong|i|em|u|s|strike|span|font|div|p|br|ul|ol|li|h[1-6]|blockquote|pre|code|mark)\b[^>]*>/i
+        .test(String(value || ''));
+    }
+
+    function plainNoteToHtml(value) {
+      return escapeHtml(value).replace(/\r\n|\r|\n/g, '<br>');
+    }
+
+    function sanitizeNoteHtml(html) {
+      const template = document.createElement('template');
+      template.innerHTML = String(html || '');
+      const sanitize = (parent) => {
+        for (const child of Array.from(parent.childNodes)) {
+          if (child.nodeType === Node.TEXT_NODE) continue;
+          if (child.nodeType !== Node.ELEMENT_NODE) {
+            child.remove();
+            continue;
+          }
+          const tag = child.tagName;
+          if (NOTE_BLOCKED_TAGS.has(tag)) {
+            child.remove();
+            continue;
+          }
+          if (!NOTE_ALLOWED_TAGS.has(tag)) {
+            sanitize(child);
+            const fragment = document.createDocumentFragment();
+            while (child.firstChild) fragment.appendChild(child.firstChild);
+            child.replaceWith(fragment);
+            continue;
+          }
+          for (const attribute of Array.from(child.attributes)) {
+            const name = attribute.name.toLowerCase();
+            if (name === 'style') {
+              const safe = [];
+              for (let index = 0; index < child.style.length; index += 1) {
+                const property = child.style[index];
+                if (NOTE_ALLOWED_STYLES.has(property)) {
+                  safe.push(property + ':' + child.style.getPropertyValue(property));
+                }
+              }
+              if (safe.length) child.setAttribute('style', safe.join(';'));
+              else child.removeAttribute('style');
+            } else if (tag === 'FONT' && name === 'color') {
+              continue;
+            } else if (tag === 'FONT' && name === 'size') {
+              if (!/^[1-7]$/.test(attribute.value)) child.removeAttribute(attribute.name);
+            } else {
+              child.removeAttribute(attribute.name);
+            }
+          }
+          sanitize(child);
+        }
+      };
+      sanitize(template.content);
+      return template.innerHTML;
+    }
+
+    function noteContentToHtml(value) {
+      const text = String(value || '');
+      if (!text) return '';
+      return looksLikeNoteHtml(text) ? sanitizeNoteHtml(text) : plainNoteToHtml(text);
+    }
+
+    function notePreviewText(value) {
+      const text = String(value || '');
+      if (!text) return '（空笔记）';
+      const plain = looksLikeNoteHtml(text)
+        ? (() => {
+          const template = document.createElement('template');
+          template.innerHTML = sanitizeNoteHtml(text).replace(/<br\s*\/?>/gi, ' ');
+          return template.content.textContent || '';
+        })()
+        : text;
+      return plain.replace(/\s+/g, ' ').trim().slice(0, 60) || '（空笔记）';
+    }
+
+    const notesState = {
+      items: [],
+      currentId: null,
+      loaded: false,
+      loading: false,
+      dirty: false,
+      busy: false,
+    };
+    let noteSavedRange = null;
+
+    function fmtNoteTime(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return String(value).slice(0, 16).replace('T', ' ');
+      const pad = (part) => String(part).padStart(2, '0');
+      return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+        ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+    }
+
+    function currentNote() {
+      return notesState.items.find((note) => note.id === notesState.currentId) || null;
+    }
+
+    function setNoteStatus(message, kind = '') {
+      const element = $('noteStatus');
+      element.textContent = message;
+      element.className = 'status notes-status ' + kind;
+    }
+
+    function updateNoteMeta() {
+      const note = currentNote();
+      if (!note) {
+        $('noteMeta').textContent = '';
+        return;
+      }
+      $('noteMeta').textContent = '更新于 ' + fmtNoteTime(note.updated_at) +
+        (notesState.dirty ? ' · 有未保存修改' : '');
+    }
+
+    function markNoteDirty() {
+      if (notesState.currentId == null) return;
+      notesState.dirty = true;
+      updateNoteMeta();
+      setNoteStatus('有未保存的修改 · Ctrl+S 保存', '');
+    }
+
+    function saveNoteSelection() {
+      const editor = $('noteEditor');
+      const selection = window.getSelection();
+      if (!selection || !selection.rangeCount || !editor.contains(selection.anchorNode)) return;
+      noteSavedRange = selection.getRangeAt(0).cloneRange();
+    }
+
+    function restoreNoteSelection() {
+      const editor = $('noteEditor');
+      editor.focus();
+      if (!noteSavedRange) return;
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(noteSavedRange);
+    }
+
+    function execNoteCommand(command, value = null) {
+      if ($('noteForm').classList.contains('hidden')) return;
+      restoreNoteSelection();
+      document.execCommand('styleWithCSS', false, true);
+      document.execCommand(command, false, value);
+      saveNoteSelection();
+      markNoteDirty();
+    }
+
+    function renderNoteList() {
+      const list = $('noteList');
+      const items = notesState.items;
+      $('noteCount').textContent = items.length ? '共 ' + items.length + ' 篇笔记' : '暂无笔记';
+      if (!items.length) {
+        list.innerHTML = '<div class="notes-list-empty">还没有笔记</div>';
+        return;
+      }
+      list.innerHTML = items.map((note) => {
+        const preview = notePreviewText(note.content);
+        return '<button type="button" class="note-item' +
+          (note.id === notesState.currentId ? ' active' : '') + '" data-note-id="' + note.id + '">' +
+          '<span class="note-item-title">' + escapeHtml(note.title || '未命名笔记') + '</span>' +
+          '<span class="note-item-preview">' + escapeHtml(preview) + '</span>' +
+          '<span class="note-item-time">' + escapeHtml(fmtNoteTime(note.updated_at)) + '</span>' +
+          '</button>';
+      }).join('');
+    }
+
+    function showNoteView(note) {
+      if (!note) return;
+      $('noteEmpty').classList.add('hidden');
+      $('noteForm').classList.add('hidden');
+      $('noteView').classList.remove('hidden');
+      $('noteViewTitle').textContent = note.title || '未命名笔记';
+      $('noteViewMeta').textContent =
+        '创建于 ' + fmtNoteTime(note.created_at) + ' · 更新于 ' + fmtNoteTime(note.updated_at);
+      $('noteViewContent').innerHTML = noteContentToHtml(note.content);
+    }
+
+    function placeCaretAtEnd(element) {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      noteSavedRange = range.cloneRange();
+    }
+
+    function enterEditMode(note, focusTitle = false) {
+      if (!note) return;
+      notesState.currentId = note.id;
+      notesState.dirty = false;
+      noteSavedRange = null;
+      $('noteEmpty').classList.add('hidden');
+      $('noteView').classList.add('hidden');
+      $('noteForm').classList.remove('hidden');
+      $('noteTitle').value = note.title || '';
+      $('noteEditor').innerHTML = noteContentToHtml(note.content);
+      renderNoteList();
+      updateNoteMeta();
+      setNoteStatus('编辑中 · 保存后自动切换到展示页面', '');
+      if (focusTitle) {
+        $('noteTitle').focus();
+        $('noteTitle').select();
+      } else {
+        $('noteEditor').focus();
+        placeCaretAtEnd($('noteEditor'));
+      }
+    }
+
+    function cancelEditNote() {
+      const note = currentNote();
+      if (notesState.dirty && !window.confirm('放弃未保存的修改吗？')) return;
+      notesState.dirty = false;
+      if (note) {
+        showNoteView(note);
+        setNoteStatus('已取消编辑', '');
+      } else {
+        $('noteForm').classList.add('hidden');
+        $('noteView').classList.add('hidden');
+        $('noteEmpty').classList.remove('hidden');
+      }
+    }
+
+    function selectNote(id, force = false) {
+      const note = notesState.items.find((item) => item.id === id);
+      if (!note) return false;
+      if (!force && notesState.dirty && notesState.currentId !== id &&
+        !window.confirm('当前笔记有未保存的修改，确定放弃吗？')) {
+        return false;
+      }
+      notesState.currentId = id;
+      notesState.dirty = false;
+      renderNoteList();
+      showNoteView(note);
+      return true;
+    }
+
+    function sortNotes() {
+      notesState.items.sort((a, b) =>
+        String(b.updated_at).localeCompare(String(a.updated_at)) || b.id - a.id);
+    }
+
+    async function loadNotes(selectId = null) {
+      if (notesState.loading) return;
+      notesState.loading = true;
+      $('noteCount').textContent = '正在加载笔记…';
+      setNoteStatus('正在加载笔记…', 'loading');
+      try {
+        const response = await fetch('/api/notes');
+        let data;
+        try {
+          data = await response.json();
+        } catch (error) {
+          throw new Error('服务返回了无法解析的响应');
+        }
+        if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+        notesState.items = Array.isArray(data) ? data : [];
+        notesState.loaded = true;
+        sortNotes();
+        const target = selectId == null ? notesState.currentId : selectId;
+        if (target != null && notesState.items.some((note) => note.id === target)) {
+          selectNote(target, true);
+        } else if (notesState.items.length) {
+          selectNote(notesState.items[0].id, true);
+        } else {
+          notesState.currentId = null;
+          notesState.dirty = false;
+          $('noteForm').classList.add('hidden');
+          $('noteView').classList.add('hidden');
+          $('noteEmpty').classList.remove('hidden');
+          renderNoteList();
+        }
+        setNoteStatus(notesState.items.length ? '已加载 ' + notesState.items.length + ' 篇笔记' : '暂无笔记', '');
+      } catch (error) {
+        setNoteStatus('笔记加载失败：' + error.message, 'error');
+        if (!notesState.items.length) {
+          $('noteList').innerHTML = '';
+          $('noteCount').textContent = '加载失败';
+        }
+      } finally {
+        notesState.loading = false;
+      }
+    }
+
+    async function addNote() {
+      if (notesState.busy) return;
+      if (notesState.dirty && !window.confirm('当前笔记有未保存的修改，确定放弃并新建吗？')) return;
+      notesState.busy = true;
+      $('noteNew').disabled = true;
+      setNoteStatus('正在新建笔记…', 'loading');
+      try {
+        const response = await fetch('/api/notes/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: '新的心得', content: '' }),
+        });
+        let note;
+        try {
+          note = await response.json();
+        } catch (error) {
+          note = null;
+        }
+        if (!response.ok) throw new Error((note && note.error) || ('HTTP ' + response.status));
+        notesState.items.unshift(note);
+        notesState.loaded = true;
+        notesState.dirty = false;
+        enterEditMode(note, true);
+        setNoteStatus('已新建笔记，编辑后请点击保存', 'ok');
+      } catch (error) {
+        setNoteStatus('新建笔记失败：' + error.message, 'error');
+      } finally {
+        notesState.busy = false;
+        $('noteNew').disabled = false;
+      }
+    }
+
+    async function saveNote() {
+      const id = notesState.currentId;
+      if (id == null || notesState.busy) return;
+      notesState.busy = true;
+      $('noteSave').disabled = true;
+      setNoteStatus('正在保存…', 'loading');
+      try {
+        const response = await fetch('/api/notes/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id,
+            title: $('noteTitle').value,
+            content: sanitizeNoteHtml($('noteEditor').innerHTML),
+          }),
+        });
+        let note;
+        try {
+          note = await response.json();
+        } catch (error) {
+          note = null;
+        }
+        if (!response.ok) throw new Error((note && note.error) || ('HTTP ' + response.status));
+        if (!note) throw new Error('笔记不存在或已被删除');
+        const index = notesState.items.findIndex((item) => item.id === id);
+        if (index >= 0) notesState.items[index] = note;
+        sortNotes();
+        notesState.dirty = false;
+        $('noteTitle').value = note.title;
+        renderNoteList();
+        showNoteView(note);
+        setNoteStatus('已保存到数据库', 'ok');
+      } catch (error) {
+        setNoteStatus('保存失败：' + error.message, 'error');
+      } finally {
+        notesState.busy = false;
+        $('noteSave').disabled = false;
+      }
+    }
+
+    async function deleteNote() {
+      const note = currentNote();
+      if (!note || notesState.busy) return;
+      if (!window.confirm('确定删除「' + (note.title || '未命名笔记') + '」？该操作不可恢复。')) return;
+      notesState.busy = true;
+      $('noteDelete').disabled = true;
+      setNoteStatus('正在删除…', 'loading');
+      try {
+        const response = await fetch('/api/notes/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: note.id }),
+        });
+        let result;
+        try {
+          result = await response.json();
+        } catch (error) {
+          result = null;
+        }
+        if (!response.ok) throw new Error((result && result.error) || ('HTTP ' + response.status));
+        notesState.items = notesState.items.filter((item) => item.id !== note.id);
+        notesState.currentId = null;
+        notesState.dirty = false;
+        if (notesState.items.length) {
+          selectNote(notesState.items[0].id, true);
+        } else {
+          $('noteForm').classList.add('hidden');
+          $('noteView').classList.add('hidden');
+          $('noteEmpty').classList.remove('hidden');
+        }
+        renderNoteList();
+        setNoteStatus('已删除笔记', 'ok');
+      } catch (error) {
+        setNoteStatus('删除失败：' + error.message, 'error');
+      } finally {
+        notesState.busy = false;
+        $('noteDelete').disabled = false;
+      }
+    }
+
+    async function refreshNotes() {
+      if (notesState.loading) return;
+      if (notesState.dirty && !window.confirm('当前笔记有未保存的修改，刷新后将丢失，确定继续吗？')) return;
+      notesState.dirty = false;
+      await loadNotes(notesState.currentId);
+    }
+
     async function loadLeaders(page = leadersState.page, silent = false) {
       if (leadersState.loading) return;
       leadersState.loading = true;
@@ -1814,6 +2599,109 @@
       }
     }
 
+    let currentPage = 'analysis';
+    let analysisReady = false;
+
+    function routePage() {
+      return location.pathname.replace(/\/+$/, '') === '/notes' ? 'notes' : 'analysis';
+    }
+
+    function ensureAnalysis() {
+      if (!ensureCharts()) return;
+      Object.values(charts).forEach((chart) => chart.resize());
+      if (analysisReady) return;
+      analysisReady = true;
+      setLeaderView('list');
+      loadWatchlist(true).then(() => load());
+      loadLeaders(1);
+    }
+
+    function showPage(page, push = false) {
+      const isNotes = page === 'notes';
+      currentPage = isNotes ? 'notes' : 'analysis';
+      $('analysisMain').classList.toggle('hidden', isNotes);
+      $('notesMain').classList.toggle('hidden', !isNotes);
+      $('notesNav').classList.toggle('hidden', isNotes);
+      $('backNav').classList.toggle('hidden', !isNotes);
+      document.title = isNotes ? '心得铁律 · K线导数分析器' : 'K线导数分析器';
+      if (push) {
+        try {
+          history.pushState({ page: currentPage }, '', isNotes ? '/notes' : '/');
+        } catch (error) {
+        }
+      }
+      if (isNotes) {
+        if (!notesState.loaded) loadNotes();
+      } else {
+        ensureAnalysis();
+      }
+    }
+
+    $('notesNav').addEventListener('click', () => showPage('notes', true));
+    $('backNav').addEventListener('click', () => showPage('analysis', true));
+    $('noteNew').addEventListener('click', addNote);
+    $('noteRefresh').addEventListener('click', refreshNotes);
+    $('noteSave').addEventListener('click', saveNote);
+    $('noteCancel').addEventListener('click', cancelEditNote);
+    $('noteDelete').addEventListener('click', deleteNote);
+    $('noteEdit').addEventListener('click', () => enterEditMode(currentNote()));
+    $('noteViewDelete').addEventListener('click', deleteNote);
+    $('noteTitle').addEventListener('input', markNoteDirty);
+    $('noteEditor').addEventListener('input', markNoteDirty);
+    $('noteEditor').addEventListener('paste', (event) => {
+      const data = event.clipboardData;
+      if (!data) return;
+      const html = data.getData('text/html');
+      const text = data.getData('text/plain');
+      if (html) {
+        event.preventDefault();
+        document.execCommand('insertHTML', false, sanitizeNoteHtml(html));
+      } else if (text) {
+        event.preventDefault();
+        document.execCommand('insertText', false, text);
+      }
+    });
+    $('noteToolbar').addEventListener('mousedown', (event) => {
+      saveNoteSelection();
+      if (event.target.closest('button')) event.preventDefault();
+    });
+    $('noteToolbar').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-command]');
+      if (!button) return;
+      event.preventDefault();
+      execNoteCommand(button.dataset.command);
+    });
+    $('noteBlock').addEventListener('change', () => {
+      const block = $('noteBlock').value;
+      if (block) execNoteCommand('formatBlock', '<' + block + '>');
+    });
+    $('noteFontSize').addEventListener('change', () => {
+      const size = $('noteFontSize').value;
+      if (size) execNoteCommand('fontSize', size);
+      $('noteFontSize').value = '';
+    });
+    $('noteColor').addEventListener('input', () => {
+      execNoteCommand('foreColor', $('noteColor').value);
+    });
+    document.addEventListener('selectionchange', () => {
+      if (currentPage !== 'notes' || $('noteForm').classList.contains('hidden')) return;
+      saveNoteSelection();
+    });
+    $('noteList').addEventListener('click', (event) => {
+      const item = event.target.closest('button[data-note-id]');
+      if (!item) return;
+      const id = Number(item.dataset.noteId);
+      if (Number.isInteger(id)) selectNote(id);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+      if (currentPage !== 'notes' || notesState.currentId == null ||
+        $('noteForm').classList.contains('hidden')) return;
+      event.preventDefault();
+      saveNote();
+    });
+    window.addEventListener('popstate', () => showPage(routePage()));
+
     $('load').addEventListener('click', () => load());
     $('demo').addEventListener('click', () => {
       $('symbol').value = 'demo';
@@ -1940,10 +2828,7 @@
       $('symbol').value = symbol;
       Promise.resolve(load(symbol)).then(() => loadWatchlist());
     });
-    ensureCharts();
-    setLeaderView('list');
-    loadWatchlist(true).then(() => load());
-    loadLeaders(1);
+    showPage(routePage());
   </script>
 </body>
 </html>

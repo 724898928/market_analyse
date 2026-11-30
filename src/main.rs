@@ -1,5 +1,6 @@
 mod deriv;
 mod market;
+mod notes;
 mod prediction;
 
 use std::cmp::Ordering;
@@ -54,6 +55,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/", get(index))
+        .route("/notes", get(index))
         .route("/assets/echarts.min.js", get(echarts_js))
         .route("/api/kline", get(api_kline))
         .route("/api/quote", get(api_quote))
@@ -63,6 +65,10 @@ async fn main() {
         .route("/api/watchlist/add", post(api_watch_add))
         .route("/api/watchlist/remove", delete(api_watch_remove))
         .route("/api/task", get(api_task))
+        .route("/api/notes", get(api_notes))
+        .route("/api/notes/add", post(api_note_add))
+        .route("/api/notes/update", post(api_note_update))
+        .route("/api/notes/remove", post(api_note_remove))
         .with_state(AppState { http });
 
     let port = std::env::var("PORT")
@@ -516,6 +522,27 @@ async fn api_task(State(state): State<AppState>) -> Result<Json<TaskBoard>, ApiE
         matched: matched.len(),
         items: matched,
     }))
+}
+
+async fn api_notes() -> Result<Json<Vec<notes::Note>>, ApiError> {
+    notes::list().map(Json).map_err(ApiError::Upstream)
+}
+
+async fn api_note_add(Json(input): Json<notes::NoteInput>) -> Result<Json<notes::Note>, ApiError> {
+    notes::add(input).map(Json).map_err(ApiError::Upstream)
+}
+
+async fn api_note_update(
+    Json(input): Json<notes::NoteUpdate>,
+) -> Result<Json<Option<notes::Note>>, ApiError> {
+    notes::update(input).map(Json).map_err(ApiError::Upstream)
+}
+
+async fn api_note_remove(
+    Json(input): Json<notes::NoteId>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    notes::remove(input.id).map_err(ApiError::Upstream)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[allow(clippy::too_many_arguments)]

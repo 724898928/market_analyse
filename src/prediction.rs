@@ -74,7 +74,7 @@ fn db_path() -> String {
     env::var(DB_ENV).unwrap_or_else(|_| DEFAULT_DB.to_string())
 }
 
-fn open_db() -> Result<Connection, String> {
+pub fn open_db() -> Result<Connection, String> {
     let conn = Connection::open(db_path()).map_err(|error| error.to_string())?;
     conn.busy_timeout(Duration::from_secs(5))
         .map_err(|error| error.to_string())?;
@@ -109,6 +109,13 @@ fn open_db() -> Result<Connection, String> {
              created_at TEXT NOT NULL,
              analyzed_at TEXT NOT NULL,
              hits INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE IF NOT EXISTS notes (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             title TEXT NOT NULL,
+             content TEXT NOT NULL,
+             created_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL
          );",
     )
     .map_err(|error| error.to_string())?;
