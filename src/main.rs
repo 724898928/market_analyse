@@ -61,9 +61,10 @@ async fn main() {
         .route("/api/quote", get(api_quote))
         .route("/api/leaders", get(api_leaders))
         .route("/api/predictions", get(api_predictions))
-        .route("/api/watchlist", get(api_watchlist))
-        .route("/api/watchlist/add", post(api_watch_add))
-        .route("/api/watchlist/remove", delete(api_watch_remove))
+    .route("/api/watchlist", get(api_watchlist))
+    .route("/api/watchlist/add", post(api_watch_add))
+    .route("/api/watchlist/remove", delete(api_watch_remove))
+    .route("/api/watchlist/batch-remove", post(api_watch_batch_remove))
         .route("/api/task", get(api_task))
         .route("/api/notes", get(api_notes))
         .route("/api/notes/add", post(api_note_add))
@@ -151,6 +152,11 @@ struct PredictionQuery {
 struct WatchQuery {
     symbol: Option<String>,
     name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WatchBatchRemove {
+    symbols: Vec<String>,
 }
 
 enum ApiError {
@@ -421,6 +427,25 @@ async fn api_watch_remove(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn api_watch_batch_remove(
+    Json(input): Json<WatchBatchRemove>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let symbols: Vec<String> = input
+        .symbols
+        .into_iter()
+        .map(|symbol| symbol.trim().to_string())
+        .filter(|symbol| !symbol.is_empty())
+        .collect();
+    if symbols.is_empty() {
+        return Err(ApiError::BadRequest("请选择要删除的自选股".to_string()));
+    }
+    for symbol in &symbols {
+        parse_symbol(symbol).map_err(ApiError::BadRequest)?;
+    }
+    let removed = prediction::remove_watches(&symbols).map_err(ApiError::Upstream)?;
+    Ok(Json(json!({ "ok": true, "removed": removed })))
+}
+
 fn task_signal(bars: &[KlineBar], window: usize) -> Option<TaskSignal> {
     if bars.len() <= window {
         return None;
@@ -634,7 +659,6 @@ fn build_response(
             source,
             mode,
             &bars,
-            &x_axis,
             &series_data,
         );
     }

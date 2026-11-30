@@ -3,7 +3,7 @@ use std::env;
 use std::time::Duration;
 
 use chrono::Utc;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use crate::deriv::moving_average;
@@ -12,6 +12,7 @@ use crate::market::KlineBar;
 const DB_ENV: &str = "PREDICTION_DB";
 const DEFAULT_DB: &str = "predictions.db";
 const MAX_BARS: usize = 120;
+const MOMENTUM_DECAY: f64 = 0.85;
 
 pub type SeriesInput<'a> = (&'a str, usize);
 
@@ -61,7 +62,6 @@ pub struct WatchItem {
 struct RowData {
     series: String,
     horizon: i64,
-    base_value: f64,
     predicted: f64,
     actual: f64,
     abs_error: f64,
@@ -122,22 +122,6 @@ pub fn open_db() -> Result<Connection, String> {
     Ok(conn)
 }
 
-fn typical_step(x_axis: &[f64]) -> f64 {
-    if x_axis.len() < 2 {
-        return 1.0;
-    }
-    let start = x_axis.len().saturating_sub(21);
-    let mut gaps: Vec<f64> = (start + 1..x_axis.len())
-        .map(|index| x_axis[index] - x_axis[index - 1])
-        .filter(|gap| gap.is_finite() && *gap > 0.0)
-        .collect();
-    if gaps.is_empty() {
-        return 1.0;
-    }
-    gaps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    gaps[gaps.len() / 2]
-}
-
 fn direction(value: f64) -> i8 {
     if value > 1e-9 {
         1
@@ -156,7 +140,7 @@ fn success_of(base: f64, predicted: f64, actual: f64) -> i64 {
     }
 }
 
-fn causal_change(bars: &[KlineBar], ma: &[Option<f64>], index: usize, delta: f64) -> Option<f64> {
+fn causal_change(bars: &[KlineBar], ma: &[Option<f64>], index: usize, horizon: f64) -> Option<f64> {
     if index == 0 {
         return None;
     }
@@ -172,7 +156,7 @@ fn causal_change(bars: &[KlineBar], ma: &[Option<f64>], index: usize, delta: f64
     } else {
         0.3
     };
-    Some(ma_change * delta * damping)
+    Some(ma_change * horizon * MOMENTUM_DECAY * damping)
 }
 
 pub fn record_predictions(
@@ -181,27 +165,19 @@ pub fn record_predictions(
     source: &str,
     mode: &str,
     bars: &[KlineBar],
-    x_axis: &[f64],
     series: &[SeriesInput<'_>],
 ) -> Result<(), String> {
-    if bars.len() < 3 || bars.len() != x_axis.len() || series.is_empty() {
+    if bars.len() < 3 || series.is_empty() {
         return Ok(());
     }
 
     let mut conn = open_db()?;
     let transaction = conn.transaction().map_err(|error| error.to_string())?;
-    transaction
-        .execute(
-            "DELETE FROM predictions WHERE symbol=?1 AND period=?2 AND source=?3 AND mode=?4 AND target_time_ms=0",
-            params![symbol, period, source, mode],
-        )
-        .map_err(|error| error.to_string())?;
     let closes: Vec<f64> = bars.iter().map(|bar| bar.close).collect();
     let mas: Vec<Vec<Option<f64>>> = series
         .iter()
         .map(|(_, window)| moving_average(&closes, *window))
         .collect();
-    let step = typical_step(x_axis);
     let created_at = Utc::now().to_rfc3339();
     let start = bars.len().saturating_sub(MAX_BARS);
 
@@ -224,28 +200,20 @@ pub fn record_predictions(
 
         for index in start..bars.len() {
             for (series_index, (name, _)) in series.iter().enumerate() {
-                let base_value = mas[series_index][index];
-                if !matches!(base_value, Some(value) if value.is_finite()) {
+                let Some(base_value) = mas[series_index][index].filter(|value| value.is_finite())
+                else {
                     continue;
-                }
-                let base_value = base_value.unwrap();
+                };
                 for horizon in 1..=3i64 {
                     let target_index = index + horizon as usize;
-                    let (delta, target_time, target_date, actual) = if target_index < bars.len() {
-                        (
-                            x_axis[target_index] - x_axis[index],
-                            bars[target_index].time_ms,
-                            bars[target_index].label.as_str(),
-                            mas[series_index][target_index],
-                        )
-                    } else if index == bars.len() - 1 {
-                        (step * horizon as f64, 0, "", None)
-                    } else {
-                        continue;
-                    };
-                    if !delta.is_finite() {
+                    if target_index >= bars.len() {
                         continue;
                     }
+                    let delta = horizon as f64;
+                    let actual = match mas[series_index][target_index] {
+                        Some(value) if value.is_finite() => value,
+                        _ => continue,
+                    };
                     let change = match causal_change(bars, &mas[series_index], index, delta) {
                         Some(value) => value,
                         None => continue,
@@ -254,13 +222,8 @@ pub fn record_predictions(
                     if !predicted.is_finite() {
                         continue;
                     }
-                    let (absolute_error, success) = match actual {
-                        Some(value) if value.is_finite() => (
-                            Some((predicted - value).abs()),
-                            Some(success_of(base_value, predicted, value)),
-                        ),
-                        _ => (None, None),
-                    };
+                    let absolute_error = (predicted - actual).abs();
+                    let success = success_of(base_value, predicted, actual);
 
                     statement
                         .execute(params![
@@ -275,8 +238,8 @@ pub fn record_predictions(
                             horizon,
                             delta,
                             predicted,
-                            target_time,
-                            target_date,
+                            bars[target_index].time_ms,
+                            bars[target_index].label.as_str(),
                             actual,
                             absolute_error,
                             success,
@@ -303,14 +266,7 @@ fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
 
 fn stat_from(name: String, rows: &[&RowData]) -> GroupStat {
     let evaluated = rows.len();
-    let successes = rows
-        .iter()
-        .filter(|row| {
-            row.success
-                .unwrap_or_else(|| success_of(row.base_value, row.predicted, row.actual))
-                == 1
-        })
-        .count();
+    let successes = rows.iter().filter(|row| row.success == Some(1)).count();
     GroupStat {
         name,
         evaluated,
@@ -330,7 +286,7 @@ pub fn history(
     let conn = open_db()?;
     let mut statement = conn
         .prepare(
-            "SELECT series, horizon, base_value, predicted, actual, absolute_error,
+            "SELECT series, horizon, predicted, actual, absolute_error,
                     success, target_time_ms, target_date
              FROM predictions
              WHERE symbol=?1
@@ -346,13 +302,12 @@ pub fn history(
             Ok(RowData {
                 series: row.get(0)?,
                 horizon: row.get(1)?,
-                base_value: row.get(2)?,
-                predicted: row.get(3)?,
-                actual: row.get(4)?,
-                abs_error: row.get(5)?,
-                success: row.get(6)?,
-                time_ms: row.get(7)?,
-                date: row.get(8)?,
+                predicted: row.get(2)?,
+                actual: row.get(3)?,
+                abs_error: row.get(4)?,
+                success: row.get(5)?,
+                time_ms: row.get(6)?,
+                date: row.get(7)?,
             })
         })
         .map_err(|error| error.to_string())?
@@ -361,14 +316,7 @@ pub fn history(
 
     let row_refs: Vec<&RowData> = rows.iter().collect();
     let evaluated = rows.len();
-    let successes = row_refs
-        .iter()
-        .filter(|row| {
-            row.success
-                .unwrap_or_else(|| success_of(row.base_value, row.predicted, row.actual))
-                == 1
-        })
-        .count();
+    let successes = row_refs.iter().filter(|row| row.success == Some(1)).count();
     let mae = mean(rows.iter().map(|row| row.abs_error));
     let rmse = mean(rows.iter().map(|row| row.abs_error * row.abs_error)).map(|value| value.sqrt());
 
@@ -387,14 +335,16 @@ pub fn history(
         .map(|(horizon, rows)| stat_from(format!("未来{horizon}根"), &rows))
         .collect();
 
-    let mut grouped: BTreeMap<i64, BTreeMap<String, Vec<&RowData>>> = BTreeMap::new();
+    let mut grouped: BTreeMap<i64, BTreeMap<String, &RowData>> = BTreeMap::new();
     for row in &row_refs {
+        if row.horizon != 1 {
+            continue;
+        }
         grouped
             .entry(row.time_ms)
             .or_default()
             .entry(row.series.clone())
-            .or_default()
-            .push(row);
+            .or_insert(row);
     }
     let mut points: Vec<HistoryPoint> = grouped
         .into_iter()
@@ -402,7 +352,6 @@ pub fn history(
             let date = by_series
                 .values()
                 .next()
-                .and_then(|rows| rows.first())
                 .map(|row| row.date.clone())
                 .unwrap_or_default();
             let mut point = HistoryPoint {
@@ -415,21 +364,19 @@ pub fn history(
                 ma20_pred: None,
                 ma20_actual: None,
             };
-            for (name, rows) in by_series {
-                let predicted = mean(rows.iter().map(|row| row.predicted)).unwrap_or(0.0);
-                let actual = mean(rows.iter().map(|row| row.actual)).unwrap_or(0.0);
+            for (name, row) in by_series {
                 match name.as_str() {
                     "ma5" => {
-                        point.ma5_pred = Some(predicted);
-                        point.ma5_actual = Some(actual);
+                        point.ma5_pred = Some(row.predicted);
+                        point.ma5_actual = Some(row.actual);
                     }
                     "ma10" => {
-                        point.ma10_pred = Some(predicted);
-                        point.ma10_actual = Some(actual);
+                        point.ma10_pred = Some(row.predicted);
+                        point.ma10_actual = Some(row.actual);
                     }
                     "ma20" => {
-                        point.ma20_pred = Some(predicted);
-                        point.ma20_actual = Some(actual);
+                        point.ma20_pred = Some(row.predicted);
+                        point.ma20_actual = Some(row.actual);
                     }
                     _ => {}
                 }
@@ -440,7 +387,6 @@ pub fn history(
     let skip = points.len().saturating_sub(limit);
     points = points.into_iter().skip(skip).collect();
 
-    drop(statement);
     let mut total_statement = conn
         .prepare(
             "SELECT COUNT(*) FROM predictions WHERE symbol=?1 AND (?2 IS NULL OR period=?2) AND (?3 IS NULL OR source=?3) AND (?4 IS NULL OR mode=?4)",
@@ -450,9 +396,7 @@ pub fn history(
         .query_row(params![symbol, period, source, mode], |row| {
             row.get::<_, i64>(0)
         })
-        .optional()
-        .map_err(|error| error.to_string())?
-        .unwrap_or(0) as usize;
+        .map_err(|error| error.to_string())? as usize;
 
     Ok(PredictionHistory {
         total,
@@ -524,6 +468,23 @@ pub fn remove_watch(symbol: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn remove_watches(symbols: &[String]) -> Result<usize, String> {
+    let mut conn = open_db()?;
+    let transaction = conn.transaction().map_err(|error| error.to_string())?;
+    let mut statement = transaction
+        .prepare("DELETE FROM watchlist WHERE symbol=?1")
+        .map_err(|error| error.to_string())?;
+    let mut removed = 0usize;
+    for symbol in symbols {
+        removed += statement
+            .execute(params![symbol.trim()])
+            .map_err(|error| error.to_string())?;
+    }
+    drop(statement);
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(removed)
+}
+
 pub fn list_watch() -> Result<Vec<WatchItem>, String> {
     let conn = open_db()?;
     let mut statement = conn
@@ -567,7 +528,75 @@ mod tests {
     }
 
     #[test]
-    fn typical_step_uses_median() {
-        assert_eq!(typical_step(&[0.0, 1.0, 2.0, 9.0, 10.0]), 1.0);
+    fn causal_change_uses_horizon_and_decay() {
+        let bars: Vec<KlineBar> = (0..3)
+            .map(|index| KlineBar {
+                time_ms: index as i64 * 86_400_000,
+                label: format!("2026-01-0{}", index + 1),
+                open: 10.0,
+                high: 12.0,
+                low: 9.0,
+                close: 10.0 + index as f64,
+                volume: 1000.0,
+                amount: 10_000.0,
+            })
+            .collect();
+        let ma: Vec<Option<f64>> = vec![None, Some(10.0), Some(11.0)];
+        let change = causal_change(&bars, &ma, 2, 2.0).unwrap();
+        assert!((change - 1.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn history_points_use_single_horizon_prediction() {
+        let db = std::env::temp_dir().join(format!(
+            "market_analyse_pred_test_{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&db);
+        unsafe { env::set_var(DB_ENV, db.to_str().unwrap()); }
+
+        let bars: Vec<KlineBar> = (0..40)
+            .map(|index| KlineBar {
+                time_ms: index as i64 * 86_400_000,
+                label: format!("2026-01-{:02}", index + 1),
+                open: 10.0,
+                high: 11.0,
+                low: 9.0,
+                close: 10.0 + index as f64 * 0.1 + (index % 3) as f64 * 0.5,
+                volume: 1000.0,
+                amount: 10_000.0,
+            })
+            .collect();
+        let series = [("ma5", 5usize), ("ma10", 10), ("ma20", 20)];
+        record_predictions("TEST", "101", "test", "index", &bars, &series).unwrap();
+
+        let target_time = bars[10].time_ms;
+        let conn = open_db().unwrap();
+        let mut statement = conn
+            .prepare(
+                "SELECT horizon, predicted FROM predictions
+                 WHERE symbol='TEST' AND series='ma5' AND target_time_ms=?1 ORDER BY horizon",
+            )
+            .unwrap();
+        let rows: Vec<(i64, f64)> = statement
+            .query_map([target_time], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(|row| row.unwrap())
+            .collect();
+        drop(statement);
+        drop(conn);
+
+        let history = history("TEST", Some("101"), Some("test"), Some("index"), 100).unwrap();
+        assert_eq!(history.total, history.evaluated);
+        assert_eq!(history.points.len(), 34);
+        let point = history
+            .points
+            .iter()
+            .find(|point| point.time_ms == target_time)
+            .unwrap();
+        let expected = rows.iter().find(|row| row.0 == 1).unwrap().1;
+        assert_eq!(point.ma5_pred, Some(expected));
+        assert!(rows.len() > 1);
+        let _ = std::fs::remove_file(&db);
     }
 }

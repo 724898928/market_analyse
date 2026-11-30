@@ -204,6 +204,8 @@
     .leaders-actions input#watchSymbol { max-width: 240px; }
     .leaders-actions input#watchName { max-width: 150px; }
     .watch-remove { height: 26px; padding: 0 10px; font-size: 12px; }
+    .watch-check { width: 36px; text-align: center !important; }
+    .watch-check input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
     .task-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0 10px; }
     .task-toolbar select { height: 30px; padding: 0 8px; font-size: 12px; }
     .task-table th, .task-table td { padding: 8px 10px; }
@@ -625,16 +627,18 @@
           <input id="watchName" placeholder="备注名称（可选）" autocomplete="off">
           <button id="watchAdd" type="button">添加</button>
           <button id="watchRefresh" class="ghost" type="button">刷新</button>
+          <button id="watchBatchAnalyze" class="ghost" type="button">批量分析</button>
+          <button id="watchBatchRemove" class="ghost" type="button">批量删除</button>
         </div>
       </summary>
-      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；首个代码为默认行情；点击行加载K线，可手动添加或删除</div>
+      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；首个代码为默认行情；点击行加载K线，勾选后可批量分析或删除</div>
       <div class="leaders-table-wrap">
         <table>
           <thead>
-            <tr><th>代码</th><th>名称</th><th>分析次数</th><th>最近分析</th><th>操作</th></tr>
+            <tr><th class="watch-check"><input type="checkbox" id="watchCheckAll" title="全选/取消全选"></th><th>代码</th><th>名称</th><th>分析次数</th><th>最近分析</th><th>操作</th></tr>
           </thead>
           <tbody id="watchBody">
-            <tr><td colspan="5" class="table-empty">正在加载自选股…</td></tr>
+            <tr><td colspan="6" class="table-empty">正在加载自选股…</td></tr>
           </tbody>
         </table>
       </div>
@@ -826,9 +830,9 @@
         <li><strong>均线一阶导数 dMA/dt</strong>：先计算 MA5 / MA10 / MA20，再对均线序列求一阶导数；内部点使用非均匀时间步长的三点中心差分，最新点醇用最近一根K线的均线变化，方向与最新走势一致；其余端点使用四点差分。均线不足窗口时不绘制对应导数。</li>
         <li><strong>均线二阶导数 d²MA/dt²</strong>：在均线序列上使用非均匀时间步长的二阶差分公式，刻画趋势的加速度；首尾点同样采用四点公式。</li>
         <li><strong>零线</strong>：白色虚线标记 0 值；纵轴按导数值自动缩放，仅在 0 落入数据范围时显示，避免压缩数据曲线。</li>
-        <li><strong>短期预测</strong>：预测值 = 当前均线 + 均线动量 × h × 阻尼系数；均线动量取最近一根K线的均线变化，收盘价与均线方向一致时阻尼为 1，否则为 0.3。h 为未来第 1 / 2 / 3 根的时间步长。</li>
-        <li><strong>预测对比</strong>：以每个历史点的均线动量与收盘价方向回测未来 1 / 2 / 3 根均线；黄色虚线为历史预测，黄色圆点标注未来日期的预测值，误差用 MAE / RMSE 汇总并与 K 线联动。</li>
-        <li><strong>历史成功率</strong>：每次加载行情时，将最近 120 根K线上可回测的 MA5 / MA10 / MA20 预测及实际结果写入 SQLite；成功率按“预测涨跌方向与实际一致”统计，并展示历史预测线、真实线与 MAE / RMSE。</li>
+        <li><strong>短期预测</strong>：预测值 = 当前均线 + 均线动量 × h × 0.85 × 阻尼系数；均线动量取最近一根K线的均线变化，收盘价与均线方向一致时阻尼为 1，否则为 0.3。h 为未来第 1 / 2 / 3 根K线（按根数而非自然日，避免周末与节假日被放大），0.85 为动量衰减系数。</li>
+        <li><strong>预测对比</strong>：以每个历史点的均线动量与收盘价方向回测未来 1 / 2 / 3 根均线；与均线同色的虚线为历史预测，黄色圆点标注未来日期的预测值，误差用 MAE / RMSE 汇总并与 K 线联动。</li>
+        <li><strong>历史成功率</strong>：每次加载行情时，将最近 120 根K线上可回测的 MA5 / MA10 / MA20 预测及实际结果写入 SQLite；成功率按“预测涨跌方向与实际一致”统计（含未来 1 / 2 / 3 根）。历史走势图只取未来第 1 根预测，避免把不同提前量的预测混为一条线。</li>
         <li><strong>时间变量</strong>：“真实时间间隔”以自然时间计算，休市、午休与节假日间隔计入其中；“交易时间”剔除休市，按交易分钟 / 交易日 / 周 / 月等间距计算；“K线序号”则每根K线为 1 个单位。</li>
         <li><strong>时间对齐</strong>：日 / 周 / 月K的历史时间戳对齐到收盘时刻；交易时段内的最后一根K线使用最新报价时间，避免用午夜时间低估实时变化率。</li>
         <li><strong>平滑窗口</strong>：默认 1 不额外平滑；大于 1 时先对 MA 均线再做简单移动平均，再计算导数，可进一步降低噪声，但会引入滞后。</li>
@@ -1098,32 +1102,14 @@
       }
     }
 
-    function forecastStep(data) {
-      if (data.mode === 'index' || data.mode === 'trading') return 1;
-      const divisor = data.unit === '分钟' ? 60 : 86400;
-      const gaps = [];
-      const start = Math.max(1, data.bars.length - 20);
-      for (let i = start; i < data.bars.length; i += 1) {
-        const gap = (data.bars[i].t - data.bars[i - 1].t) / 1000 / divisor;
-        if (Number.isFinite(gap) && gap > 0) gaps.push(gap);
-      }
-      if (!gaps.length) return 1;
-      gaps.sort((a, b) => a - b);
-      return gaps[Math.floor(gaps.length / 2)];
-    }
+    const MOMENTUM_DECAY = 0.85;
 
-    function dataGap(data, from, to) {
-      if (data.mode === 'index' || data.mode === 'trading') return to - from;
-      const divisor = data.unit === '分钟' ? 60 : 86400;
-      return (data.bars[to].t - data.bars[from].t) / 1000 / divisor;
-    }
-
-    function momentumChange(closes, ma, index, delta) {
+    function momentumChange(closes, ma, index, horizon) {
       if (index <= 0 || !Number.isFinite(ma[index]) || !Number.isFinite(ma[index - 1])) return null;
       const maChange = ma[index] - ma[index - 1];
       const closeChange = closes[index] - closes[index - 1];
       const damping = maChange * closeChange > 0 ? 1 : 0.3;
-      return maChange * delta * damping;
+      return maChange * horizon * MOMENTUM_DECAY * damping;
     }
     function futureDates(data, count) {
       const last = data.bars[data.bars.length - 1];
@@ -1191,7 +1177,7 @@
         z: 10,
       };
     }
-    function compareSeries(data, series, step) {
+    function compareSeries(data, series) {
       const n = data.bars.length;
       const closes = data.bars.map((bar) => bar.close);
       const ma = movingAverage(closes, series.window);
@@ -1199,7 +1185,7 @@
       const errors = [];
       for (let i = 0; i < n - 1; i += 1) {
         if (!Number.isFinite(ma[i]) || !Number.isFinite(ma[i + 1])) continue;
-        const change = momentumChange(closes, ma, i, dataGap(data, i, i + 1));
+        const change = momentumChange(closes, ma, i, 1);
         if (change == null) continue;
         const value = ma[i] + change;
         predicted[i + 1] = value;
@@ -1208,7 +1194,7 @@
       const last = n - 1;
       if (Number.isFinite(ma[last])) {
         for (let h = 1; h <= 3; h += 1) {
-          const change = momentumChange(closes, ma, last, h * step);
+          const change = momentumChange(closes, ma, last, h);
           if (change != null) predicted[last + h] = ma[last] + change;
         }
       }
@@ -1246,12 +1232,11 @@
       const points = payload.points || [];
       const byDate = new Map(points.map((point) => [point.date, point]));
       const aligned = dates.map((date) => byDate.get(date) || null);
-      const step = forecastStep(data);
       const futureLabels = futureDates(data, 3);
       const chartDates = dates.concat(futureLabels);
       const last = data.bars.length - 1;
       const futureResults = {};
-      SERIES.forEach((series) => { futureResults[series.key] = compareSeries(data, series, step); });
+      SERIES.forEach((series) => { futureResults[series.key] = compareSeries(data, series); });
       const futureSeries = futurePointsSeries(data, futureResults, last, futureLabels);
       const actualSeries = SERIES.map((series) => ({
         name: series.name + ' 实际',
@@ -1339,9 +1324,8 @@
     }
     function renderCompare(data, dates, start, end) {
       const n = data.bars.length;
-      const step = forecastStep(data);
       const results = {};
-      SERIES.forEach((series) => { results[series.key] = compareSeries(data, series, step); });
+      SERIES.forEach((series) => { results[series.key] = compareSeries(data, series); });
       const futureLabels = futureDates(data, 3);
       const chartDates = dates.concat(futureLabels);
       ['future1Head', 'future2Head', 'future3Head'].forEach((id, index) => {
@@ -1443,7 +1427,6 @@
     function renderForecast(data) {
       const last = data.bars.length - 1;
       const closes = data.bars.map((bar) => bar.close);
-      const step = forecastStep(data);
       const rows = SERIES.map((series) => {
         const ma = movingAverage(closes, series.window);
         const current = ma[last];
@@ -1456,7 +1439,7 @@
             '</tr>';
         }
         const values = [1, 2, 3].map((horizon) => {
-          const change = momentumChange(closes, ma, last, horizon * step);
+          const change = momentumChange(closes, ma, last, horizon);
           return change == null ? null : current + change;
         });
         if (values.some((value) => !Number.isFinite(value))) {
@@ -1837,6 +1820,7 @@
         const rows = items.map((item) => {
           const time = String(item.analyzed_at || '').slice(0, 16).replace('T', ' ');
           return '<tr data-symbol="' + escapeHtml(item.symbol) + '">' +
+            '<td class="watch-check"><input type="checkbox" class="watch-select" data-symbol="' + escapeHtml(item.symbol) + '" aria-label="选择 ' + escapeHtml(item.symbol) + '"></td>' +
             '<td>' + escapeHtml(item.symbol) + '</td>' +
             '<td>' + escapeHtml(item.name) + '</td>' +
             '<td>' + item.hits + '</td>' +
@@ -1844,11 +1828,17 @@
             '<td><button type="button" class="ghost watch-remove" data-remove="' + escapeHtml(item.symbol) + '">删除</button></td>' +
             '</tr>';
         }).join('');
-        $('watchBody').innerHTML = rows || '<tr><td colspan="5" class="table-empty">暂无自选股，分析过的股票会自动加入</td></tr>';
-        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 首个代码为默认行情 · 点击行加载或添加/删除';
+        $('watchCheckAll').checked = false;
+        $('watchBody').innerHTML = rows || '<tr><td colspan="6" class="table-empty">暂无自选股，分析过的股票会自动加入</td></tr>';
+        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 首个代码为默认行情 · 点击行加载，勾选后可批量分析或删除';
       } catch (error) {
-        $('watchBody').innerHTML = '<tr><td colspan="5" class="table-empty">自选股加载失败：' + escapeHtml(error.message) + '</td></tr>';
+        $('watchBody').innerHTML = '<tr><td colspan="6" class="table-empty">自选股加载失败：' + escapeHtml(error.message) + '</td></tr>';
       }
+    }
+
+    function selectedWatchSymbols() {
+      return Array.from(document.querySelectorAll('#watchBody input.watch-select:checked'))
+        .map((input) => input.dataset.symbol);
     }
 
     async function addWatch() {
@@ -1883,6 +1873,55 @@
         setStatus('已删除自选股 ' + symbol, 'ok');
       } catch (error) {
         setStatus('删除自选股失败：' + error.message, 'error');
+      }
+    }
+
+    async function batchRemoveWatch() {
+      const symbols = selectedWatchSymbols();
+      if (!symbols.length) {
+        setStatus('请先勾选要删除的自选股', 'error');
+        return;
+      }
+      const button = $('watchBatchRemove');
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/watchlist/batch-remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbols }),
+        });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        await loadWatchlist();
+        setStatus('已批量删除 ' + (result.removed ?? symbols.length) + ' 只自选股', 'ok');
+      } catch (error) {
+        setStatus('批量删除失败：' + error.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function batchAnalyzeWatch() {
+      const symbols = selectedWatchSymbols();
+      if (!symbols.length) {
+        setStatus('请先勾选要分析的自选股', 'error');
+        return;
+      }
+      const button = $('watchBatchAnalyze');
+      button.disabled = true;
+      try {
+        for (let index = 0; index < symbols.length; index += 1) {
+          const symbol = symbols[index];
+          $('symbol').value = symbol;
+          setStatus('批量分析 ' + (index + 1) + '/' + symbols.length + '：' + symbol, 'loading');
+          await load(symbol);
+        }
+        setStatus('批量分析完成：已加载 ' + symbols.length + ' 只自选股', 'ok');
+      } catch (error) {
+        setStatus('批量分析失败：' + error.message, 'error');
+      } finally {
+        button.disabled = false;
       }
     }
 
@@ -2941,12 +2980,20 @@
       if (event.key === 'Enter') addWatch();
     });
     $('watchRefresh').addEventListener('click', () => loadWatchlist());
+    $('watchCheckAll').addEventListener('change', (event) => {
+      document.querySelectorAll('#watchBody input.watch-select').forEach((input) => {
+        input.checked = event.target.checked;
+      });
+    });
+    $('watchBatchAnalyze').addEventListener('click', batchAnalyzeWatch);
+    $('watchBatchRemove').addEventListener('click', batchRemoveWatch);
     $('watchBody').addEventListener('click', (event) => {
       const removeButton = event.target.closest('button[data-remove]');
       if (removeButton) {
         removeWatch(removeButton.dataset.remove);
         return;
       }
+      if (event.target.closest('input.watch-select')) return;
       const row = event.target.closest('tr[data-symbol]');
       if (!row) return;
       const symbol = row.dataset.symbol;
