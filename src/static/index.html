@@ -1175,22 +1175,11 @@
           if (!Number.isFinite(value)) continue;
           points.push({
             name: series.name + ' ' + labels[horizon - 1],
-            value: [data.bars[lastIndex].date, value],
+            value: [labels[horizon - 1], value],
             symbol: symbols[seriesIndex],
             symbolSize: 10,
-            symbolOffset: [horizon * 60, (seriesIndex - 1) * 28],
             itemStyle: { color: '#facc15', borderColor: '#111827', borderWidth: 1 },
-            label: {
-              show: true,
-              formatter: series.name + ' ' + String(labels[horizon - 1]).slice(5),
-              position: 'right',
-              distance: 6,
-              color: '#facc15',
-              fontSize: 10,
-              backgroundColor: 'rgba(17, 24, 39, 0.85)',
-              padding: [2, 4],
-              borderRadius: 3,
-            },
+            label: { show: false },
           });
         }
       });
@@ -1259,27 +1248,36 @@
       const aligned = dates.map((date) => byDate.get(date) || null);
       const step = forecastStep(data);
       const futureLabels = futureDates(data, 3);
+      const chartDates = dates.concat(futureLabels);
+      const last = data.bars.length - 1;
       const futureResults = {};
       SERIES.forEach((series) => { futureResults[series.key] = compareSeries(data, series, step); });
-      const futureSeries = futurePointsSeries(data, futureResults, data.bars.length - 1, futureLabels);
+      const futureSeries = futurePointsSeries(data, futureResults, last, futureLabels);
       const actualSeries = SERIES.map((series) => ({
         name: series.name + ' 实际',
         type: 'line',
-        data: aligned.map((point) => point ? point[series.key + '_actual'] : null),
+        data: aligned.map((point) => point ? point[series.key + '_actual'] : null).concat([null, null, null]),
         showSymbol: false,
         smooth: false,
         lineStyle: { width: 1.6, color: series.color },
         emphasis: { focus: 'series' },
       }));
-      const predictedSeries = SERIES.map((series) => ({
-        name: series.name + ' 预测',
-        type: 'line',
-        data: aligned.map((point) => point ? point[series.key + '_pred'] : null),
-        showSymbol: false,
-        smooth: false,
-        lineStyle: { width: 1.4, color: '#facc15', type: 'dashed', opacity: 0.95 },
-        emphasis: { focus: 'series' },
-      }));
+      const predictedSeries = SERIES.map((series) => {
+        const result = futureResults[series.key];
+        const values = aligned.map((point) => point ? point[series.key + '_pred'] : null);
+        const realLast = aligned[last] ? aligned[last][series.key + '_actual'] : result.ma[last];
+        values[last] = Number.isFinite(realLast) ? realLast : result.ma[last];
+        values.push(result.predicted[last + 1], result.predicted[last + 2], result.predicted[last + 3]);
+        return {
+          name: series.name + ' 预测',
+          type: 'line',
+          data: values,
+          showSymbol: false,
+          smooth: false,
+          lineStyle: { width: 1.4, color: series.color, type: 'dashed', opacity: 0.95 },
+          emphasis: { focus: 'series' },
+        };
+      });
       charts.history.setOption({
         animation: false,
         backgroundColor: 'transparent',
@@ -1298,11 +1296,11 @@
           textStyle: { color: '#e5e7eb' },
           valueFormatter: fmtPrice,
         },
-        grid: { left: 76, right: 240, top: 54, bottom: 60 },
+        grid: { left: 64, right: 24, top: 54, bottom: 60 },
         xAxis: {
           type: 'category',
-          data: dates,
-          boundaryGap: false,
+          data: chartDates,
+          boundaryGap: true,
           axisLine: { lineStyle: { color: '#374151' } },
           axisTick: { show: false },
           axisLabel: { color: '#9ca3af', fontSize: 11 },
@@ -1344,7 +1342,9 @@
       const step = forecastStep(data);
       const results = {};
       SERIES.forEach((series) => { results[series.key] = compareSeries(data, series, step); });
-      const futureLabels = futureDates(data, 3);      ['future1Head', 'future2Head', 'future3Head'].forEach((id, index) => {
+      const futureLabels = futureDates(data, 3);
+      const chartDates = dates.concat(futureLabels);
+      ['future1Head', 'future2Head', 'future3Head'].forEach((id, index) => {
         const element = $(id);
         if (element) element.textContent = futureLabels[index];
       });
@@ -1365,15 +1365,20 @@
           data: [{ xAxis: data.bars[n - 1].date }],
         } : undefined,
       }));
-      const predictedSeries = SERIES.map((series) => ({
-        name: series.name + ' 预测',
-        type: 'line',
-        data: results[series.key].predicted.slice(0, n),
-        showSymbol: false,
-        smooth: false,
-        lineStyle: { width: 1.4, color: '#facc15', type: 'dashed', opacity: 0.95 },
-        emphasis: { focus: 'series' },
-      }));
+      const predictedSeries = SERIES.map((series) => {
+        const result = results[series.key];
+        const values = result.predicted.slice();
+        values[n - 1] = result.ma[n - 1];
+        return {
+          name: series.name + ' 预测',
+          type: 'line',
+          data: values,
+          showSymbol: false,
+          smooth: false,
+          lineStyle: { width: 1.4, color: series.color, type: 'dashed', opacity: 0.95 },
+          emphasis: { focus: 'series' },
+        };
+      });
       const futureSeries = futurePointsSeries(data, results, n - 1, futureLabels);
       charts.compare.setOption({
         animation: false,
@@ -1393,11 +1398,11 @@
           textStyle: { color: '#e5e7eb' },
           valueFormatter: fmtPrice,
         },
-        grid: { left: 76, right: 240, top: 54, bottom: 60 },
+        grid: { left: 64, right: 24, top: 54, bottom: 60 },
         xAxis: {
           type: 'category',
-          data: dates,
-          boundaryGap: false,
+          data: chartDates,
+          boundaryGap: true,
           axisLine: { lineStyle: { color: '#374151' } },
           axisTick: { show: false },
           axisLabel: { color: '#9ca3af', fontSize: 11 },
