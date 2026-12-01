@@ -1033,6 +1033,17 @@
       }[character]));
     }
 
+    function decodeHtmlEntities(value) {
+      const textarea = document.createElement('textarea');
+      let decoded = String(value ?? '');
+      for (let pass = 0; pass < 3; pass += 1) {
+        textarea.innerHTML = decoded.replace(/</g, '&lt;');
+        if (textarea.value === decoded) break;
+        decoded = textarea.value;
+      }
+      return decoded;
+    }
+
     function movingAverage(values, window) {
       const result = [];
       let sum = 0;
@@ -1922,7 +1933,7 @@
     }
 
     function plainNoteToHtml(value) {
-      return escapeHtml(value).replace(/\r\n|\r|\n/g, '<br>');
+      return escapeHtml(decodeHtmlEntities(value)).replace(/\r\n|\r|\n/g, '<br>');
     }
 
     function sanitizeNoteHtml(html) {
@@ -1994,7 +2005,7 @@
       const text = String(value || '');
       if (!text) return '（空笔记）';
       if (!looksLikeNoteHtml(text)) {
-        return text.replace(/\s+/g, ' ').trim().slice(0, 60) || '（空笔记）';
+        return decodeHtmlEntities(text).replace(/\s+/g, ' ').trim().slice(0, 60) || '（空笔记）';
       }
       const safe = sanitizeNoteHtml(text);
       const template = document.createElement('template');
