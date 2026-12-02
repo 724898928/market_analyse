@@ -1,0 +1,59 @@
+use std::env;
+use std::time::Duration;
+
+use rusqlite::Connection;
+
+pub(crate) const DB_ENV: &str = "PREDICTION_DB";
+const DEFAULT_DB: &str = "predictions.db";
+
+fn db_path() -> String {
+    env::var(DB_ENV).unwrap_or_else(|_| DEFAULT_DB.to_string())
+}
+
+pub fn open_db() -> Result<Connection, String> {
+    let conn = Connection::open(db_path()).map_err(|error| error.to_string())?;
+    conn.busy_timeout(Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
+    conn.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         CREATE TABLE IF NOT EXISTS predictions (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             symbol TEXT NOT NULL,
+             period TEXT NOT NULL,
+             source TEXT NOT NULL,
+             mode TEXT NOT NULL,
+             series TEXT NOT NULL,
+             base_time_ms INTEGER NOT NULL,
+             base_date TEXT NOT NULL,
+             base_value REAL NOT NULL,
+             horizon INTEGER NOT NULL,
+             delta REAL NOT NULL,
+             predicted REAL NOT NULL,
+             target_time_ms INTEGER NOT NULL,
+             target_date TEXT NOT NULL,
+             actual REAL,
+             absolute_error REAL,
+             success INTEGER,
+             created_at TEXT NOT NULL,
+             UNIQUE(symbol, period, source, mode, series, base_time_ms, horizon, target_time_ms)
+         );
+         CREATE INDEX IF NOT EXISTS idx_predictions_lookup
+             ON predictions(symbol, period, source, mode, target_time_ms);
+         CREATE TABLE IF NOT EXISTS watchlist (
+             symbol TEXT PRIMARY KEY,
+             name TEXT NOT NULL,
+             created_at TEXT NOT NULL,
+             analyzed_at TEXT NOT NULL,
+             hits INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE IF NOT EXISTS notes (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             title TEXT NOT NULL,
+             content TEXT NOT NULL,
+             created_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL
+         );",
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(conn)
+}
