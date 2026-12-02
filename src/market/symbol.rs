@@ -12,7 +12,7 @@ pub fn parse_symbol(input: &str) -> Result<SymbolInfo, String> {
         return Ok(SymbolInfo {
             tencent_symbols: vec![format!("sh{code}")],
             eastmoney_secids: vec![format!("1.{code}")],
-            futu_symbols: vec![format!("SH.{code}")],
+            ths_symbols: vec![format!("hs_{code}")],
             market: Market::AShare,
         });
     }
@@ -21,7 +21,7 @@ pub fn parse_symbol(input: &str) -> Result<SymbolInfo, String> {
         return Ok(SymbolInfo {
             tencent_symbols: vec![format!("sz{code}")],
             eastmoney_secids: vec![format!("0.{code}")],
-            futu_symbols: vec![format!("SZ.{code}")],
+            ths_symbols: vec![format!("hs_{code}")],
             market: Market::AShare,
         });
     }
@@ -30,7 +30,7 @@ pub fn parse_symbol(input: &str) -> Result<SymbolInfo, String> {
         return Ok(SymbolInfo {
             tencent_symbols: vec![format!("bj{code}")],
             eastmoney_secids: vec![format!("0.{code}")],
-            futu_symbols: vec![format!("BJ.{code}")],
+            ths_symbols: vec![format!("hs_{code}")],
             market: Market::AShare,
         });
     }
@@ -39,7 +39,7 @@ pub fn parse_symbol(input: &str) -> Result<SymbolInfo, String> {
         return Ok(SymbolInfo {
             tencent_symbols: vec![format!("hk{code}")],
             eastmoney_secids: vec![format!("116.{code}")],
-            futu_symbols: vec![format!("HK.{code}")],
+            ths_symbols: vec![format!("hk_{code}")],
             market: Market::HongKong,
         });
     }
@@ -57,7 +57,7 @@ pub fn parse_symbol(input: &str) -> Result<SymbolInfo, String> {
         return Ok(SymbolInfo {
             tencent_symbols: vec![format!("{prefix}{normalized}")],
             eastmoney_secids: vec![format!("{eastmoney_market}.{normalized}")],
-            futu_symbols: vec![format!("{}.{normalized}", prefix.to_ascii_uppercase())],
+            ths_symbols: vec![format!("hs_{normalized}")],
             market: Market::AShare,
         });
     }
@@ -133,7 +133,7 @@ fn parse_us_symbol(input: &str, raw: &str) -> Result<SymbolInfo, String> {
     Ok(SymbolInfo {
         tencent_symbols,
         eastmoney_secids,
-        futu_symbols: vec![format!("US.{base}")],
+        ths_symbols: vec![format!("us_{base}")],
         market: Market::Us,
     })
 }
@@ -205,30 +205,30 @@ mod tests {
     }
 
     #[test]
-    fn parses_futu_symbols() {
+    fn parses_ths_symbols() {
         assert_eq!(
-            parse_symbol("sh600000").unwrap().futu_symbols,
-            vec!["SH.600000"]
+            parse_symbol("sh600000").unwrap().ths_symbols,
+            vec!["hs_600000"]
         );
         assert_eq!(
-            parse_symbol("000001").unwrap().futu_symbols,
-            vec!["SZ.000001"]
+            parse_symbol("000001").unwrap().ths_symbols,
+            vec!["hs_000001"]
         );
         assert_eq!(
-            parse_symbol("920001").unwrap().futu_symbols,
-            vec!["BJ.920001"]
+            parse_symbol("920001").unwrap().ths_symbols,
+            vec!["hs_920001"]
         );
         assert_eq!(
-            parse_symbol("hk700").unwrap().futu_symbols,
-            vec!["HK.00700"]
+            parse_symbol("hk700").unwrap().ths_symbols,
+            vec!["hk_00700"]
         );
         assert_eq!(
-            parse_symbol("usAAPL").unwrap().futu_symbols,
-            vec!["US.AAPL"]
+            parse_symbol("usAAPL").unwrap().ths_symbols,
+            vec!["us_AAPL"]
         );
         assert_eq!(
-            parse_symbol("usBABA.N").unwrap().futu_symbols,
-            vec!["US.BABA"]
+            parse_symbol("usBABA.N").unwrap().ths_symbols,
+            vec!["us_BABA"]
         );
     }
 }

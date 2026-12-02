@@ -4,7 +4,7 @@ use super::Quote;
 pub struct SymbolInfo {
     pub tencent_symbols: Vec<String>,
     pub eastmoney_secids: Vec<String>,
-    pub futu_symbols: Vec<String>,
+    pub ths_symbols: Vec<String>,
     pub market: super::Market,
 }
 

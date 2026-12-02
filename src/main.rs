@@ -49,12 +49,9 @@ async fn main() {
         .unwrap_or_else(|error| panic!("无法监听 {addr}: {error}"));
 
     println!("K线导数分析器已启动: http://{addr}");
-    if market::futu_configured() {
-        println!("富途牛牛通道: 已配置（FUTU_ACCESS_TOKEN / FUTU_TOKEN）");
-    } else {
-        println!("富途牛牛通道: 未配置（设置 FUTU_ACCESS_TOKEN 后可在数据源中选择）");
-    }
+    println!("行情通道: 同花顺 / 腾讯行情 / 东方财富（自动模式依次尝试）");
     println!("按 Ctrl+C 停止服务");
 
     axum::serve(listener, app).await.expect("Web 服务运行失败");
 }
+//Add a feature to pin favorite stocks

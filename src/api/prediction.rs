@@ -3,7 +3,9 @@ use axum::extract::Query;
 use serde_json::json;
 
 use super::ApiError;
-use super::dto::{PredictionQuery, WatchBatchRemove, WatchQuery};
+use super::dto::{
+    PinLimitInput, PredictionQuery, WatchBatchRemove, WatchPinQuery, WatchQuery,
+};
 use crate::market::parse_symbol;
 use crate::prediction;
 
@@ -30,10 +32,52 @@ pub async fn api_predictions(
     .map_err(ApiError::Upstream)
 }
 
-pub async fn api_watchlist() -> Result<Json<Vec<prediction::WatchItem>>, ApiError> {
+pub async fn api_watchlist() -> Result<Json<prediction::WatchList>, ApiError> {
     prediction::list_watch()
         .map(Json)
         .map_err(ApiError::Upstream)
+}
+
+pub async fn api_watch_pin(
+    Query(query): Query<WatchPinQuery>,
+) -> Result<Json<prediction::PinState>, ApiError> {
+    let symbol = query.symbol.unwrap_or_default().trim().to_string();
+    if symbol.is_empty() {
+        return Err(ApiError::BadRequest("请输入股票代码".to_string()));
+    }
+    parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
+    let pinned = match query.pinned.as_deref().map(str::trim) {
+        None | Some("") => true,
+        Some(value) if matches!(value, "1" | "true" | "TRUE" | "True") => true,
+        Some(value) if matches!(value, "0" | "false" | "FALSE" | "False") => false,
+        Some(value) => {
+            return Err(ApiError::BadRequest(format!(
+                "pinned 参数无效: {value}（可用 true / false）"
+            )));
+        }
+    };
+    prediction::set_pin(&symbol, pinned).map(Json).map_err(|error| {
+        if error.starts_with("最多置顶") || error.contains("不在自选股") {
+            ApiError::BadRequest(error)
+        } else {
+            ApiError::Upstream(error)
+        }
+    })
+}
+
+pub async fn api_pin_limit() -> Result<Json<serde_json::Value>, ApiError> {
+    let limit = prediction::get_pin_limit().map_err(ApiError::Upstream)?;
+    Ok(Json(json!({ "pin_limit": limit })))
+}
+
+pub async fn api_set_pin_limit(
+    Json(input): Json<PinLimitInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let limit = input.pin_limit.ok_or_else(|| {
+        ApiError::BadRequest("请输入置顶数量".to_string())
+    })?;
+    let limit = prediction::set_pin_limit(limit).map_err(ApiError::Upstream)?;
+    Ok(Json(json!({ "pin_limit": limit })))
 }
 
 pub async fn api_watch_add(

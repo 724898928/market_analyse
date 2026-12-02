@@ -90,7 +90,7 @@ pub enum Market {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataSource {
     Auto,
-    Futu,
+    Tonghuashun,
     Tencent,
     Eastmoney,
 }
@@ -100,11 +100,11 @@ impl DataSource {
         match value.map(str::trim).unwrap_or_default() {
             "" => Ok(Self::Eastmoney),
             "auto" => Ok(Self::Auto),
-            "futu" => Ok(Self::Futu),
+            "ths" => Ok(Self::Tonghuashun),
             "tencent" => Ok(Self::Tencent),
             "eastmoney" => Ok(Self::Eastmoney),
             other => Err(format!(
-                "不支持的数据源: {other}（可选 auto、futu、tencent、eastmoney）"
+                "不支持的数据源: {other}（可选 auto、ths、tencent、eastmoney）"
             )),
         }
     }
@@ -112,7 +112,7 @@ impl DataSource {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Auto => "自动",
-            Self::Futu => "富途牛牛",
+            Self::Tonghuashun => "同花顺",
             Self::Tencent => "腾讯行情",
             Self::Eastmoney => "东方财富备用通道",
         }
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(DataSource::parse(None).unwrap(), DataSource::Eastmoney);
         assert_eq!(DataSource::parse(Some("")).unwrap(), DataSource::Eastmoney);
         assert_eq!(DataSource::parse(Some(" auto ")).unwrap(), DataSource::Auto);
-        assert_eq!(DataSource::parse(Some("futu")).unwrap(), DataSource::Futu);
+        assert_eq!(DataSource::parse(Some("ths")).unwrap(), DataSource::Tonghuashun);
         assert_eq!(
             DataSource::parse(Some("tencent")).unwrap(),
             DataSource::Tencent

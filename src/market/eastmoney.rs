@@ -14,6 +14,7 @@ pub(crate) async fn fetch_eastmoney_market_data(
     period: Period,
     limit: usize,
     adjust: u8,
+    with_quote: bool,
 ) -> Result<MarketData, String> {
     let mut last_error = String::new();
 
@@ -24,7 +25,7 @@ pub(crate) async fn fetch_eastmoney_market_data(
         );
         match kline_result {
             Ok(mut kline) => {
-                let quote = quote_result.ok();
+                let quote = if with_quote { quote_result.ok() } else { None };
                 align_bar_times(&mut kline.bars, symbol.market, period, quote.as_ref());
                 return Ok(MarketData {
                     name: kline.name,

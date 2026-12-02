@@ -46,6 +46,17 @@ pub struct WatchBatchRemove {
     pub symbols: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct WatchPinQuery {
+    pub symbol: Option<String>,
+    pub pinned: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PinLimitInput {
+    pub pin_limit: Option<usize>,
+}
+
 #[derive(Serialize)]
 pub struct KlineResponse {
     pub symbol: String,

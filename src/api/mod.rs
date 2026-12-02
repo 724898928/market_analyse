@@ -14,7 +14,8 @@ mod task;
 use market::{api_kline, api_leaders, api_quote};
 use notes::{api_note_add, api_note_remove, api_note_update, api_notes};
 use prediction::{
-    api_predictions, api_watch_add, api_watch_batch_remove, api_watch_remove, api_watchlist,
+    api_pin_limit, api_predictions, api_set_pin_limit, api_watch_add, api_watch_batch_remove,
+    api_watch_pin, api_watch_remove, api_watchlist,
 };
 use task::api_task;
 
@@ -48,6 +49,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/leaders", get(api_leaders))
         .route("/api/predictions", get(api_predictions))
         .route("/api/watchlist", get(api_watchlist))
+        .route("/api/watchlist/pin-limit", get(api_pin_limit).post(api_set_pin_limit))
+        .route("/api/watchlist/pin", post(api_watch_pin))
         .route("/api/watchlist/add", post(api_watch_add))
         .route("/api/watchlist/remove", delete(api_watch_remove))
         .route("/api/watchlist/batch-remove", post(api_watch_batch_remove))

@@ -11,6 +11,7 @@ pub(crate) async fn fetch_tencent_market_data(
     period: Period,
     limit: usize,
     adjust: u8,
+    with_quote: bool,
 ) -> Result<MarketData, String> {
     let mut last_error = String::new();
 
@@ -20,6 +21,9 @@ pub(crate) async fn fetch_tencent_market_data(
         for candidate in &symbol.tencent_symbols {
             match fetch_tencent(http, candidate, symbol.market, period, limit, adjust).await {
                 Ok(mut data) => {
+                    if !with_quote {
+                        data.quote = None;
+                    }
                     align_bar_times(&mut data.bars, symbol.market, period, data.quote.as_ref());
                     return Ok(data);
                 }
@@ -77,7 +81,7 @@ async fn fetch_tencent(
         };
         (
             format!(
-                "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={symbol},{period_key},,,{limit},{fq}"
+                "https://ifzq.gtimg.cn/appstock/app/fqkline/get?param={symbol},{period_key},,,{limit},{fq}"
             ),
             key,
         )

@@ -7,7 +7,7 @@ use tokio::task::JoinSet;
 
 use super::{ApiError, AppState};
 use crate::control::deriv::moving_average;
-use crate::market::{fetch_daily_leaders, fetch_market_data, parse_symbol};
+use crate::market::{fetch_daily_leaders, fetch_market_bars, parse_symbol};
 use crate::model::{DataSource, KlineBar, Period};
 
 #[derive(Serialize)]
@@ -79,7 +79,7 @@ pub async fn api_task(State(state): State<AppState>) -> Result<Json<TaskBoard>, 
     let client = state.http.clone();
     let mut matched = Vec::new();
 
-    for chunk in board.items.chunks(12) {
+    for chunk in board.items.chunks(25) {
         let mut tasks = JoinSet::new();
         for leader in chunk {
             let symbol = leader.symbol.clone();
@@ -91,29 +91,24 @@ pub async fn api_task(State(state): State<AppState>) -> Result<Json<TaskBoard>, 
             let leader = leader.clone();
             tasks.spawn(async move {
                 let data =
-                    fetch_market_data(&client, &info, Period::Day, 60, 1, DataSource::Eastmoney)
+                    fetch_market_bars(&client, &info, Period::Day, 30, 1, DataSource::Auto)
                         .await
                         .ok()?;
                 let ma5 = task_signal(&data.bars, 5)?;
                 let ma10 = task_signal(&data.bars, 10)?;
                 let ma20 = task_signal(&data.bars, 20)?;
-                if ma5.direction == "上行" && ma10.direction == "下行" && ma20.direction == "下行"
-                {
-                    Some(TaskStock {
-                        code: leader.code,
-                        symbol: leader.symbol,
-                        name: leader.name,
-                        price: leader.price,
-                        change_pct: leader.change_pct,
-                        boards: leader.boards,
-                        industry: leader.industry,
-                        ma5,
-                        ma10,
-                        ma20,
-                    })
-                } else {
-                    None
-                }
+                Some(TaskStock {
+                    code: leader.code,
+                    symbol: leader.symbol,
+                    name: leader.name,
+                    price: leader.price,
+                    change_pct: leader.change_pct,
+                    boards: leader.boards,
+                    industry: leader.industry,
+                    ma5,
+                    ma10,
+                    ma20,
+                })
             });
         }
         while let Some(result) = tasks.join_next().await {

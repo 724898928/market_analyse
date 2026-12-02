@@ -207,9 +207,17 @@
     .leaders-actions input#watchSymbol { max-width: 240px; }
     .leaders-actions input#watchName { max-width: 150px; }
     .watch-remove { height: 26px; padding: 0 10px; font-size: 12px; }
+    .watch-pin { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
+    .watch-pin.active { background: rgba(59, 130, 246, 0.18); border-color: rgba(59, 130, 246, 0.5); color: #93c5fd; }
+    #watchBody tr.pinned { background: rgba(59, 130, 246, 0.08); }
+    #watchBody tr.pinned td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    .pin-limit { flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
+    .pin-limit input { width: 64px; height: 30px; padding: 0 6px; }
     .watch-check { width: 36px; text-align: center !important; }
     .watch-check input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
-    .task-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0 10px; }
+    .task-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0 10px; }
+    .task-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .task-filters label { flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
     .task-toolbar select { height: 30px; padding: 0 8px; font-size: 12px; }
     .task-table th, .task-table td { padding: 8px 10px; }
     .task-signal { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -570,8 +578,8 @@
       </label>
       <label>数据源
         <select id="source">
-          <option value="auto" selected>自动（富途优先）</option>
-          <option value="futu">富途牛牛（需 Token）</option>
+          <option value="auto" selected>自动（同花顺优先）</option>
+          <option value="ths">同花顺</option>
           <option value="tencent">腾讯行情</option>
           <option value="eastmoney">东方财富</option>
         </select>
@@ -629,12 +637,13 @@
         <div class="leaders-actions">
           <input id="watchSymbol" placeholder="sh600000 / 000001 / hk00700 / usAAPL" autocomplete="off">
           <input id="watchName" placeholder="备注名称（可选）" autocomplete="off">
+          <label class="pin-limit" title="可置顶的自选股数量">置顶数 <input id="pinLimit" type="number" min="0" max="50" step="1" value="5"></label>
           <button id="watchAdd" type="button">添加</button>
           <button id="watchRefresh" class="ghost" type="button">刷新</button>
           <button id="watchBatchRemove" class="ghost" type="button">批量删除</button>
         </div>
       </summary>
-      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；首个代码为默认行情；点击行加载K线，勾选后可批量删除</div>
+      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；置顶股票排在前面，首个代码为默认行情；点击行加载K线，勾选后可批量删除</div>
       <div class="leaders-table-wrap">
         <table>
           <thead>
@@ -715,11 +724,31 @@
       </div>
       <div id="leadersTaskWrap" class="leaders-table-wrap hidden">
         <div class="task-toolbar">
-          <select id="taskPageSize" title="任务筛选每页数量">
-            <option value="10" selected>每页 10 条</option>
-            <option value="20">每页 20 条</option>
-            <option value="30">每页 30 条</option>
-          </select>
+          <div class="task-filters">
+            <label>MA5 <select id="taskMa5" title="MA5 方向筛选">
+              <option value="up" selected>上行</option>
+              <option value="down">下行</option>
+              <option value="flat">持平</option>
+              <option value="any">不限</option>
+            </select></label>
+            <label>MA10 <select id="taskMa10" title="MA10 方向筛选">
+              <option value="up">上行</option>
+              <option value="down" selected>下行</option>
+              <option value="flat">持平</option>
+              <option value="any">不限</option>
+            </select></label>
+            <label>MA20 <select id="taskMa20" title="MA20 方向筛选">
+              <option value="up">上行</option>
+              <option value="down" selected>下行</option>
+              <option value="flat">持平</option>
+              <option value="any">不限</option>
+            </select></label>
+            <select id="taskPageSize" title="任务筛选每页数量">
+              <option value="10" selected>每页 10 条</option>
+              <option value="20">每页 20 条</option>
+              <option value="30">每页 30 条</option>
+            </select>
+          </div>
           <span id="taskCount" class="hint"></span>
         </div>
         <table class="task-table">
@@ -841,10 +870,10 @@
         <li><strong>平滑窗口</strong>：默认 1 不额外平滑；大于 1 时先对 MA 均线再做简单移动平均，再计算导数，可进一步降低噪声，但会引入滞后。</li>
         <li><strong>数据清洗</strong>：剔除价格非正、最高价 / 最低价与开收盘不一致的异常K线，按时间排序并对重复时间戳保留最新一条，再截取所需数量。</li>
         <li><strong>复权</strong>：A股日 / 周 / 月K支持前复权与后复权；分钟K线以及港股、美股仅提供不复权数据，状态栏会提示实际复权方式。</li>
-        <li><strong>数据源</strong>：可选富途牛牛、腾讯行情、东方财富备用通道；自动模式在配置富途 Token 后优先使用富途，失败时依次回退腾讯与东方财富。</li>
+        <li><strong>数据源</strong>：可选同花顺、腾讯行情、东方财富备用通道；自动模式优先使用同花顺（A股日 / 周 / 月 / 60分钟），失败时依次回退腾讯与东方财富；港股 / 美股及其他分钟周期请使用腾讯行情。</li>
         <li><strong>每日龙头股</strong>：取东方财富涨停板池，按连板数从高到低排序并分页展示；"行业统计"按行业聚合涨停数、占比、连板、封单与成交额，点击行业可筛选个股，点击个股可加载K线。数据仅供学习研究，不构成投资建议。</li>
         <li><strong>任务筛选</strong>：在「每日龙头股」面板中切换到「任务筛选」，按最近均线动量筛选 MA5 上行、MA10 下行、MA20 下行的股票，并展示短期预测方向与数值。</li>
-        <li><strong>富途牛牛</strong>：需设置环境变量 <code>FUTU_ACCESS_TOKEN</code>（或 <code>FUTU_TOKEN</code>）为 OAuth access_token，具备 <code>quote:read</code> 权限；未配置时选择“富途牛牛”会返回错误。仅用于学习研究，不构成任何投资建议。</li>
+        <li><strong>同花顺通道</strong>：A股日 / 周 / 月K支持前复权、后复权与不复权，60分钟K线仅提供不复权数据；港股、美股及其他分钟周期请使用腾讯行情。仅用于学习研究，不构成投资建议。</li>
       </ul>
     </section>
   </main>
@@ -1096,7 +1125,7 @@
         render(data);
         const sourceLabels = {
           demo: '模拟数据',
-          futu: '富途牛牛',
+          ths: '同花顺行情接口',
           tencent: '腾讯行情接口',
           eastmoney: '东方财富行情接口',
         };
@@ -1827,26 +1856,74 @@
       try {
         const response = await fetch('/api/watchlist');
         if (!response.ok) throw new Error('HTTP ' + response.status);
-        const items = await response.json();
+        const payload = await response.json();
+        const items = payload.items || [];
+        const limit = Number(payload.pin_limit) || 0;
+        if (document.activeElement !== $('pinLimit')) $('pinLimit').value = limit;
         if (applyDefault && items.length > 0 && items[0].symbol) {
           $('symbol').value = items[0].symbol;
         }
         const rows = items.map((item) => {
           const time = String(item.analyzed_at || '').slice(0, 16).replace('T', ' ');
-          return '<tr data-symbol="' + escapeHtml(item.symbol) + '">' +
+          const pinned = !!item.pinned;
+          return '<tr class="' + (pinned ? 'pinned' : '') + '" data-symbol="' + escapeHtml(item.symbol) + '">' +
             '<td class="watch-check"><input type="checkbox" class="watch-select" data-symbol="' + escapeHtml(item.symbol) + '" aria-label="选择 ' + escapeHtml(item.symbol) + '"></td>' +
-            '<td>' + escapeHtml(item.symbol) + '</td>' +
+            '<td>' + escapeHtml(item.symbol) + (pinned ? ' <span class="tag">置顶</span>' : '') + '</td>' +
             '<td>' + escapeHtml(item.name) + '</td>' +
             '<td>' + item.hits + '</td>' +
             '<td>' + escapeHtml(time) + '</td>' +
-            '<td><button type="button" class="ghost watch-remove" data-remove="' + escapeHtml(item.symbol) + '">删除</button></td>' +
+            '<td><button type="button" class="ghost watch-pin' + (pinned ? ' active' : '') +
+              '" data-pin="' + escapeHtml(item.symbol) + '" data-pinned="' + (pinned ? '1' : '0') + '">' +
+              (pinned ? '取消置顶' : '置顶') + '</button>' +
+              '<button type="button" class="ghost watch-remove" data-remove="' + escapeHtml(item.symbol) + '">删除</button></td>' +
             '</tr>';
         }).join('');
         $('watchCheckAll').checked = false;
         $('watchBody').innerHTML = rows || '<tr><td colspan="6" class="table-empty">暂无自选股，分析过的股票会自动加入</td></tr>';
-        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 首个代码为默认行情 · 点击行加载，勾选后可批量删除';
+        const pinnedCount = items.filter((item) => item.pinned).length;
+        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 置顶 ' + pinnedCount + ' / ' + limit +
+          ' · 首个代码为默认行情 · 点击行加载，勾选后可批量删除';
       } catch (error) {
         $('watchBody').innerHTML = '<tr><td colspan="6" class="table-empty">自选股加载失败：' + escapeHtml(error.message) + '</td></tr>';
+      }
+    }
+
+    async function toggleWatchPin(symbol, pinned) {
+      const params = new URLSearchParams({ symbol, pinned: pinned ? '1' : '0' });
+      try {
+        const response = await fetch('/api/watchlist/pin?' + params.toString(), { method: 'POST' });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        await loadWatchlist();
+        setStatus((pinned ? '已置顶 ' : '已取消置顶 ') + symbol +
+          '（' + result.pinned_count + ' / ' + result.pin_limit + '）', 'ok');
+      } catch (error) {
+        setStatus('置顶操作失败：' + error.message, 'error');
+      }
+    }
+
+    async function savePinLimit() {
+      const input = $('pinLimit');
+      const limit = Number(input.value);
+      if (!Number.isInteger(limit) || limit < 0 || limit > 50) {
+        setStatus('置顶数量需为 0 到 50 的整数', 'error');
+        input.value = 5;
+        return;
+      }
+      try {
+        const response = await fetch('/api/watchlist/pin-limit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin_limit: limit }),
+        });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        await loadWatchlist();
+        setStatus('已设置置顶数量为 ' + result.pin_limit, 'ok');
+      } catch (error) {
+        setStatus('设置置顶数量失败：' + error.message, 'error');
       }
     }
 
@@ -2456,13 +2533,41 @@
       }
     }
 
+    const TASK_DIRECTIONS = { up: '上行', down: '下行', flat: '持平', any: '不限' };
+
+    function taskFilter() {
+      return {
+        ma5: $('taskMa5').value,
+        ma10: $('taskMa10').value,
+        ma20: $('taskMa20').value,
+      };
+    }
+
+    function taskFilterLabel() {
+      const filter = taskFilter();
+      return 'MA5 ' + TASK_DIRECTIONS[filter.ma5] + ' / MA10 ' + TASK_DIRECTIONS[filter.ma10] +
+        ' / MA20 ' + TASK_DIRECTIONS[filter.ma20];
+    }
+
+    function taskMatches(signal, value) {
+      if (!value || value === 'any') return true;
+      return !!signal && signal.direction === TASK_DIRECTIONS[value];
+    }
+
+    function filterTaskItems() {
+      const filter = taskFilter();
+      return ((leadersState.taskData && leadersState.taskData.items) || []).filter((item) =>
+        taskMatches(item.ma5, filter.ma5) &&
+        taskMatches(item.ma10, filter.ma10) &&
+        taskMatches(item.ma20, filter.ma20));
+    }
+
     function updateLeadersSummary() {
       if (leadersState.view === 'task') {
         const task = leadersState.taskData;
-        $('leadersSummary').textContent = task
-          ? ('任务筛选：MA5 上行 / MA10 下行 / MA20 下行 · 命中 ' + task.matched +
-            ' / ' + task.total + ' 只 · 点击行查看K线')
-          : '任务筛选：MA5 上行 / MA10 下行 / MA20 下行';
+        const matched = filterTaskItems().length;
+        $('leadersSummary').textContent = '任务筛选：' + taskFilterLabel() +
+          (task ? ' · 符合 ' + matched + ' / ' + task.total + ' 只 · 点击行查看K线' : '');
         return;
       }
       const data = leadersState.data;
@@ -2482,8 +2587,13 @@
         filter + ' · 覆盖 ' + industries.length + ' 个行业 · 按连板数排序 · 点击行查看K线';
     }
 
-    async function loadTask() {
+    async function loadTask(force = false) {
       if (leadersState.taskLoading) return;
+      if (!force && leadersState.taskData) {
+        renderTask();
+        updateLeadersSummary();
+        return;
+      }
       leadersState.taskLoading = true;
       const body = $('taskBody');
       body.innerHTML = '<tr><td colspan="7" class="table-empty">正在筛选任务股…</td></tr>';
@@ -2518,11 +2628,12 @@
     function renderTask() {
       const data = leadersState.taskData;
       const body = $('taskBody');
-      const items = (data && data.items) || [];
+      const items = filterTaskItems();
       leadersState.taskItems = items;
-      $('taskCount').textContent = '命中 ' + items.length + ' / ' + (data ? data.total : 0) + ' 只';
+      $('taskCount').textContent = '符合 ' + items.length + ' / ' + (data ? data.total : 0) + ' 只';
       if (!items.length) {
-        body.innerHTML = '<tr><td colspan="7" class="table-empty">当前没有同时满足 MA5 上行、MA10 下行、MA20 下行的股票</td></tr>';
+        body.innerHTML = '<tr><td colspan="7" class="table-empty">当前没有满足 ' +
+          escapeHtml(taskFilterLabel()) + ' 的股票</td></tr>';
         renderTaskPagination(data, 0);
         return;
       }
@@ -2876,8 +2987,15 @@
     $('viewIndustry').addEventListener('click', () => setLeaderView('industry'));
     $('viewTask').addEventListener('click', () => setLeaderView('task'));
     $('leadersRefresh').addEventListener('click', () => {
-      if (leadersState.view === 'task') loadTask();
+      if (leadersState.view === 'task') loadTask(true);
       else loadLeaders(leadersState.page);
+    });
+    ['taskMa5', 'taskMa10', 'taskMa20'].forEach((id) => {
+      $(id).addEventListener('change', () => {
+        leadersState.taskPage = 1;
+        renderTask();
+        updateLeadersSummary();
+      });
     });
     $('leadersIndustry').addEventListener('change', () => {
       leadersState.industry = $('leadersIndustry').value;
@@ -2971,6 +3089,7 @@
       if (event.key === 'Enter') addWatch();
     });
     $('watchRefresh').addEventListener('click', () => loadWatchlist());
+    $('pinLimit').addEventListener('change', savePinLimit);
     $('watchCheckAll').addEventListener('change', (event) => {
       document.querySelectorAll('#watchBody input.watch-select').forEach((input) => {
         input.checked = event.target.checked;
@@ -2978,6 +3097,11 @@
     });
     $('watchBatchRemove').addEventListener('click', batchRemoveWatch);
     $('watchBody').addEventListener('click', (event) => {
+      const pinButton = event.target.closest('button[data-pin]');
+      if (pinButton) {
+        toggleWatchPin(pinButton.dataset.pin, pinButton.dataset.pinned !== '1');
+        return;
+      }
       const removeButton = event.target.closest('button[data-remove]');
       if (removeButton) {
         removeWatch(removeButton.dataset.remove);
