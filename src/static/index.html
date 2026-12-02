@@ -15,6 +15,7 @@
       --accent: #3b82f6;
       --up: #ef4444;
       --down: #22c55e;
+      --page-gutter: clamp(6px, 1vw, 18px);
     }
     * { box-sizing: border-box; }
     body {
@@ -24,9 +25,9 @@
       font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     }
     header {
-      max-width: 1320px;
+      width: 100%;
       margin: 0 auto;
-      padding: 28px 20px 8px;
+      padding: 28px var(--page-gutter) 8px;
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
@@ -53,12 +54,14 @@
     h1 { margin: 0; font-size: 26px; letter-spacing: 0.5px; }
     header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
     main {
-      max-width: 1320px;
+      width: 100%;
       margin: 0 auto;
-      padding: 12px 20px 48px;
+      padding: 12px var(--page-gutter) 48px;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 14px;
     }
+    main > * { min-width: 0; }
     .panel {
       background: linear-gradient(180deg, rgba(23, 32, 51, 0.92), rgba(15, 21, 34, 0.92));
       border: 1px solid var(--border);
@@ -221,7 +224,7 @@
     .view-btn { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
     .view-btn.active { background: var(--accent); color: #fff; }
     .leaders-summary { margin: -2px 0 8px; font-size: 12px; }
-    .leaders-table-wrap { overflow-x: auto; }
+    .leaders-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
     .leaders-table-wrap table { min-width: 900px; }
     #leadersBody tr, #industryBody tr { cursor: pointer; transition: background 0.15s ease; }
     #leadersBody tr:hover, #industryBody tr:hover { background: rgba(59, 130, 246, 0.08); }
@@ -293,6 +296,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-width: 0;
       min-height: 0;
       padding-right: 16px;
       border-right: 1px solid var(--border);
@@ -527,7 +531,7 @@
       font-size: 13px;
     }
     @media (max-width: 820px) {
-      .notes-layout { grid-template-columns: 1fr; min-height: 0; }
+      .notes-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
       .notes-sidebar { padding: 0 0 12px; border-right: 0; border-bottom: 1px solid var(--border); }
       .note-list { max-height: 220px; }
       .note-form { min-height: 0; }
@@ -566,10 +570,10 @@
       </label>
       <label>数据源
         <select id="source">
-          <option value="auto">自动（富途优先）</option>
+          <option value="auto" selected>自动（富途优先）</option>
           <option value="futu">富途牛牛（需 Token）</option>
           <option value="tencent">腾讯行情</option>
-          <option value="eastmoney" selected>东方财富（默认）</option>
+          <option value="eastmoney">东方财富</option>
         </select>
       </label>
       <label>K线周期
