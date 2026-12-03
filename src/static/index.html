@@ -300,6 +300,14 @@
       gap: 16px;
       min-height: 560px;
     }
+    .notes-layout.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+    .notes-layout.sidebar-collapsed .notes-sidebar {
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
     .notes-sidebar {
       display: flex;
       flex-direction: column;
@@ -334,6 +342,11 @@
     }
     .note-item:hover { background: rgba(59, 130, 246, 0.08); filter: none; }
     .note-item.active { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.4); }
+    .note-item.pinned { background: rgba(250, 204, 21, 0.08); border-color: rgba(250, 204, 21, 0.35); }
+    .note-item-wrap { display: flex; align-items: stretch; gap: 4px; }
+    .note-item-wrap .note-item { flex: 1; min-width: 0; }
+    .note-pin { width: 30px; height: auto; padding: 0; flex-shrink: 0; font-size: 14px; }
+    .note-pin.active { color: #facc15; background: rgba(250, 204, 21, 0.12); border-color: rgba(250, 204, 21, 0.4); }
     .note-item-title {
       max-width: 100%;
       overflow: hidden;
@@ -886,12 +899,14 @@
           <p class="hint">记录交易心得与纪律 · 内容保存在本地 SQLite 数据库 · 支持富文本样式与嵌入图片 · 可新增、修改、删除</p>
         </div>
         <div class="notes-actions">
+          <label class="pin-limit" title="可置顶的笔记数量">置顶数 <input id="notePinLimit" type="number" min="0" max="50" step="1" value="5"></label>
+          <button id="noteSidebarToggle" class="ghost" type="button">收起边栏</button>
           <button id="noteNew" type="button">新建笔记</button>
           <button id="noteRefresh" class="ghost" type="button">刷新</button>
         </div>
       </div>
       <div id="noteStatus" class="status notes-status"></div>
-      <div class="notes-layout">
+      <div id="notesLayout" class="notes-layout">
         <aside class="notes-sidebar">
           <div id="noteCount" class="hint notes-count">正在加载笔记…</div>
           <div id="noteList" class="note-list"></div>
@@ -2099,6 +2114,7 @@
     const notesState = {
       items: [],
       currentId: null,
+      pinLimit: 5,
       loaded: false,
       loading: false,
       dirty: false,
@@ -2238,19 +2254,28 @@
     function renderNoteList() {
       const list = $('noteList');
       const items = notesState.items;
-      $('noteCount').textContent = items.length ? '共 ' + items.length + ' 篇笔记' : '暂无笔记';
+      const pinnedCount = items.filter((note) => note.pinned).length;
+      $('noteCount').textContent = items.length
+        ? '共 ' + items.length + ' 篇 · 置顶 ' + pinnedCount + ' / ' + notesState.pinLimit
+        : '暂无笔记';
       if (!items.length) {
         list.innerHTML = '<div class="notes-list-empty">还没有笔记</div>';
         return;
       }
       list.innerHTML = items.map((note) => {
         const preview = notePreviewText(note.content);
-        return '<button type="button" class="note-item' +
-          (note.id === notesState.currentId ? ' active' : '') + '" data-note-id="' + note.id + '">' +
-          '<span class="note-item-title">' + escapeHtml(note.title || '未命名笔记') + '</span>' +
-          '<span class="note-item-preview">' + escapeHtml(preview) + '</span>' +
-          '<span class="note-item-time">' + escapeHtml(fmtNoteTime(note.updated_at)) + '</span>' +
-          '</button>';
+        const pinned = !!note.pinned;
+        return '<div class="note-item-wrap">' +
+          '<button type="button" class="note-item' + (pinned ? ' pinned' : '') +
+            (note.id === notesState.currentId ? ' active' : '') + '" data-note-id="' + note.id + '">' +
+            '<span class="note-item-title">' + escapeHtml(note.title || '未命名笔记') + '</span>' +
+            '<span class="note-item-preview">' + escapeHtml(preview) + '</span>' +
+            '<span class="note-item-time">' + escapeHtml(fmtNoteTime(note.updated_at)) + '</span>' +
+          '</button>' +
+          '<button type="button" class="ghost note-pin' + (pinned ? ' active' : '') +
+            '" data-pin-id="' + note.id + '" title="' + (pinned ? '取消置顶' : '置顶') + '">' +
+            (pinned ? '★' : '☆') + '</button>' +
+        '</div>';
       }).join('');
     }
 
@@ -2327,6 +2352,8 @@
 
     function sortNotes() {
       notesState.items.sort((a, b) =>
+        Number(!!b.pinned) - Number(!!a.pinned) ||
+        (a.pinned && b.pinned ? (a.pin_order || 0) - (b.pin_order || 0) : 0) ||
         String(b.updated_at).localeCompare(String(a.updated_at)) || b.id - a.id);
     }
 
@@ -2344,7 +2371,9 @@
           throw new Error('服务返回了无法解析的响应');
         }
         if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
-        notesState.items = Array.isArray(data) ? data : [];
+        notesState.items = Array.isArray(data.items) ? data.items : [];
+        notesState.pinLimit = Number(data.pin_limit) || 0;
+        if (document.activeElement !== $('notePinLimit')) $('notePinLimit').value = notesState.pinLimit;
         notesState.loaded = true;
         sortNotes();
         const target = selectId == null ? notesState.currentId : selectId;
@@ -2392,6 +2421,7 @@
         }
         if (!response.ok) throw new Error((note && note.error) || ('HTTP ' + response.status));
         notesState.items.unshift(note);
+        sortNotes();
         notesState.loaded = true;
         notesState.dirty = false;
         enterEditMode(note, true);
@@ -2489,6 +2519,57 @@
       if (notesState.dirty && !window.confirm('当前笔记有未保存的修改，刷新后将丢失，确定继续吗？')) return;
       notesState.dirty = false;
       await loadNotes(notesState.currentId);
+    }
+
+    async function toggleNotePin(id, pinned) {
+      try {
+        const response = await fetch('/api/notes/pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, pinned }),
+        });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        setNoteStatus((pinned ? '已置顶 ' : '已取消置顶 ') + '笔记（' +
+          result.pinned_count + ' / ' + result.pin_limit + '）', 'ok');
+        await loadNotes(notesState.currentId);
+      } catch (error) {
+        setNoteStatus('置顶操作失败：' + error.message, 'error');
+      }
+    }
+
+    async function saveNotePinLimit() {
+      const input = $('notePinLimit');
+      const limit = Number(input.value);
+      if (!Number.isInteger(limit) || limit < 0 || limit > 50) {
+        setNoteStatus('置顶数量需为 0 到 50 的整数', 'error');
+        input.value = notesState.pinLimit;
+        return;
+      }
+      try {
+        const response = await fetch('/api/notes/pin-limit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin_limit: limit }),
+        });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        notesState.pinLimit = result.pin_limit;
+        await loadNotes(notesState.currentId);
+        setNoteStatus('已设置置顶数量为 ' + result.pin_limit, 'ok');
+      } catch (error) {
+        setNoteStatus('设置置顶数量失败：' + error.message, 'error');
+      }
+    }
+
+    function toggleNoteSidebar() {
+      const layout = $('notesLayout');
+      const collapsed = layout.classList.toggle('sidebar-collapsed');
+      localStorage.setItem('notesSidebarCollapsed', collapsed ? '1' : '0');
+      $('noteSidebarToggle').textContent = collapsed ? '展开边栏' : '收起边栏';
+      window.dispatchEvent(new Event('resize'));
     }
 
     async function loadLeaders(page = leadersState.page, silent = false) {
@@ -2884,6 +2965,8 @@
     $('backNav').addEventListener('click', () => showPage('analysis', true));
     $('noteNew').addEventListener('click', addNote);
     $('noteRefresh').addEventListener('click', refreshNotes);
+    $('noteSidebarToggle').addEventListener('click', toggleNoteSidebar);
+    $('notePinLimit').addEventListener('change', saveNotePinLimit);
     $('noteSave').addEventListener('click', saveNote);
     $('noteCancel').addEventListener('click', cancelEditNote);
     $('noteDelete').addEventListener('click', deleteNote);
@@ -2954,6 +3037,12 @@
       saveNoteSelection();
     });
     $('noteList').addEventListener('click', (event) => {
+      const pin = event.target.closest('button[data-pin-id]');
+      if (pin) {
+        const id = Number(pin.dataset.pinId);
+        if (Number.isInteger(id)) toggleNotePin(id, !pin.classList.contains('active'));
+        return;
+      }
       const item = event.target.closest('button[data-note-id]');
       if (!item) return;
       const id = Number(item.dataset.noteId);
@@ -3083,6 +3172,13 @@
       watchPanel.querySelector('summary').addEventListener('click', (event) => {
         if (event.target.closest('input, button')) event.preventDefault();
       });
+    }
+    try {
+      if (localStorage.getItem('notesSidebarCollapsed') === '1') {
+        $('notesLayout').classList.add('sidebar-collapsed');
+        $('noteSidebarToggle').textContent = '展开边栏';
+      }
+    } catch (error) {
     }
     $('watchAdd').addEventListener('click', addWatch);
     $('watchSymbol').addEventListener('keydown', (event) => {

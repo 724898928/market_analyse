@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::prediction::open_db;
 
+const DEFAULT_PIN_LIMIT: usize = 5;
+const MAX_PIN_LIMIT: usize = 50;
+
 #[derive(Debug, Serialize)]
 pub struct Note {
     pub id: i64,
@@ -11,6 +14,22 @@ pub struct Note {
     pub content: String,
     pub created_at: String,
     pub updated_at: String,
+    pub pinned: bool,
+    pub pin_order: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NoteList {
+    pub items: Vec<Note>,
+    pub pin_limit: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotePinState {
+    pub id: i64,
+    pub pinned: bool,
+    pub pinned_count: usize,
+    pub pin_limit: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -31,6 +50,17 @@ pub struct NoteId {
     pub id: i64,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct NotePinInput {
+    pub id: i64,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NotePinLimitInput {
+    pub pin_limit: usize,
+}
+
 fn normalize(input: NoteInput) -> (String, String) {
     let title = input.title.trim();
     let title = if title.is_empty() {
@@ -41,46 +71,136 @@ fn normalize(input: NoteInput) -> (String, String) {
     (title, input.content)
 }
 
+fn row_to_note(row: &rusqlite::Row<'_>) -> Result<Note, rusqlite::Error> {
+    Ok(Note {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        content: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+        pinned: row.get::<_, i64>(5)? != 0,
+        pin_order: row.get(6)?,
+    })
+}
+
 fn get(conn: &Connection, id: i64) -> Result<Option<Note>, String> {
     conn.query_row(
-        "SELECT id, title, content, created_at, updated_at FROM notes WHERE id=?1",
+        "SELECT id, title, content, created_at, updated_at, pinned, pin_order
+         FROM notes WHERE id=?1",
         params![id],
-        |row| {
-            Ok(Note {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                content: row.get(2)?,
-                created_at: row.get(3)?,
-                updated_at: row.get(4)?,
-            })
-        },
+        row_to_note,
     )
     .optional()
     .map_err(|error| error.to_string())
 }
 
-pub fn list() -> Result<Vec<Note>, String> {
-    let conn = open_db()?;
+fn read_pin_limit(conn: &Connection) -> Result<usize, String> {
+    let value: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key='note_pin_limit'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    let limit = value
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(DEFAULT_PIN_LIMIT);
+    Ok(limit.min(MAX_PIN_LIMIT))
+}
+
+fn pinned_ids(conn: &Connection) -> Result<Vec<i64>, String> {
     let mut statement = conn
         .prepare(
-            "SELECT id, title, content, created_at, updated_at
-             FROM notes
-             ORDER BY updated_at DESC, id DESC",
+            "SELECT id FROM notes WHERE pinned=1
+             ORDER BY pin_order ASC, updated_at DESC, id DESC",
         )
         .map_err(|error| error.to_string())?;
     statement
-        .query_map([], |row| {
-            Ok(Note {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                content: row.get(2)?,
-                created_at: row.get(3)?,
-                updated_at: row.get(4)?,
-            })
-        })
+        .query_map([], |row| row.get(0))
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())
+}
+
+pub fn get_pin_limit() -> Result<usize, String> {
+    read_pin_limit(&open_db()?)
+}
+
+pub fn set_pin_limit(limit: usize) -> Result<usize, String> {
+    let conn = open_db()?;
+    let limit = limit.min(MAX_PIN_LIMIT);
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES ('note_pin_limit', ?1)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![limit.to_string()],
+    )
+    .map_err(|error| error.to_string())?;
+
+    let pinned = pinned_ids(&conn)?;
+    for id in pinned.iter().skip(limit) {
+        conn.execute(
+            "UPDATE notes SET pinned=0, pin_order=0 WHERE id=?1",
+            params![id],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(limit)
+}
+
+pub fn set_pin(id: i64, pinned: bool) -> Result<NotePinState, String> {
+    let conn = open_db()?;
+    let limit = read_pin_limit(&conn)?;
+    let exists = get(&conn, id)?.is_some();
+    if !exists {
+        return Err("笔记不存在".to_string());
+    }
+
+    if pinned {
+        let current = pinned_ids(&conn)?;
+        if !current.contains(&id) && current.len() >= limit {
+            return Err(format!("最多置顶 {limit} 篇，请先取消其他置顶"));
+        }
+        conn.execute(
+            "UPDATE notes SET pinned=1, pin_order=?2 WHERE id=?1",
+            params![id, current.len() as i64 + 1],
+        )
+        .map_err(|error| error.to_string())?;
+    } else {
+        conn.execute(
+            "UPDATE notes SET pinned=0, pin_order=0 WHERE id=?1",
+            params![id],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+
+    Ok(NotePinState {
+        id,
+        pinned,
+        pinned_count: pinned_ids(&conn)?.len(),
+        pin_limit: limit,
+    })
+}
+
+pub fn list() -> Result<NoteList, String> {
+    let conn = open_db()?;
+    let mut statement = conn
+        .prepare(
+            "SELECT id, title, content, created_at, updated_at, pinned, pin_order
+             FROM notes
+             ORDER BY pinned DESC, pin_order ASC, updated_at DESC, id DESC",
+        )
+        .map_err(|error| error.to_string())?;
+    let items = statement
+        .query_map([], row_to_note)
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+
+    Ok(NoteList {
+        items,
+        pin_limit: read_pin_limit(&conn)?,
+    })
 }
 
 pub fn add(input: NoteInput) -> Result<Note, String> {

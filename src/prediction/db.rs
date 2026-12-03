@@ -53,15 +53,18 @@ pub fn open_db() -> Result<Connection, String> {
               value TEXT NOT NULL
           );
           CREATE TABLE IF NOT EXISTS notes (
-             id INTEGER PRIMARY KEY AUTOINCREMENT,
-             title TEXT NOT NULL,
-             content TEXT NOT NULL,
-             created_at TEXT NOT NULL,
-             updated_at TEXT NOT NULL
-         );",
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL,
+              content TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              pinned INTEGER NOT NULL DEFAULT 0,
+              pin_order INTEGER NOT NULL DEFAULT 0
+          );",
     )
     .map_err(|error| error.to_string())?;
     ensure_watchlist_columns(&conn)?;
+    ensure_note_columns(&conn)?;
     Ok(conn)
 }
 
@@ -86,6 +89,34 @@ fn ensure_watchlist_columns(conn: &Connection) -> Result<(), String> {
     if !columns.iter().any(|column| column == "pin_order") {
         conn.execute(
             "ALTER TABLE watchlist ADD COLUMN pin_order INTEGER NOT NULL DEFAULT 0",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn ensure_note_columns(conn: &Connection) -> Result<(), String> {
+    let mut statement = conn
+        .prepare("PRAGMA table_info(notes)")
+        .map_err(|error| error.to_string())?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    drop(statement);
+
+    if !columns.iter().any(|column| column == "pinned") {
+        conn.execute(
+            "ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    if !columns.iter().any(|column| column == "pin_order") {
+        conn.execute(
+            "ALTER TABLE notes ADD COLUMN pin_order INTEGER NOT NULL DEFAULT 0",
             [],
         )
         .map_err(|error| error.to_string())?;

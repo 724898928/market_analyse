@@ -4,8 +4,34 @@ use serde_json::json;
 use super::ApiError;
 use crate::control::notes;
 
-pub async fn api_notes() -> Result<Json<Vec<notes::Note>>, ApiError> {
+pub async fn api_notes() -> Result<Json<notes::NoteList>, ApiError> {
     notes::list().map(Json).map_err(ApiError::Upstream)
+}
+
+pub async fn api_note_pin(
+    Json(input): Json<notes::NotePinInput>,
+) -> Result<Json<notes::NotePinState>, ApiError> {
+    notes::set_pin(input.id, input.pinned)
+        .map(Json)
+        .map_err(|error| {
+            if error.starts_with("最多置顶") || error == "笔记不存在" {
+                ApiError::BadRequest(error)
+            } else {
+                ApiError::Upstream(error)
+            }
+        })
+}
+
+pub async fn api_note_pin_limit() -> Result<Json<serde_json::Value>, ApiError> {
+    let limit = notes::get_pin_limit().map_err(ApiError::Upstream)?;
+    Ok(Json(json!({ "pin_limit": limit })))
+}
+
+pub async fn api_set_note_pin_limit(
+    Json(input): Json<notes::NotePinLimitInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let limit = notes::set_pin_limit(input.pin_limit).map_err(ApiError::Upstream)?;
+    Ok(Json(json!({ "pin_limit": limit })))
 }
 
 pub async fn api_note_add(
