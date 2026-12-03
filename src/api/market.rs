@@ -247,6 +247,9 @@ fn build_response(
     Ok(KlineResponse {
         symbol,
         name,
+        fetched_at: chrono::Local::now()
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string(),
         period: period.klt().to_string(),
         period_label: period.label().to_string(),
         adjust,

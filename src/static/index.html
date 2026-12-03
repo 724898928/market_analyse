@@ -1821,7 +1821,7 @@
         ['昨收', fmtPrice(quote.prev_close)],
         ['成交量', fmtCompact(quote.volume)],
         ['成交额', fmtCompact(quote.amount)],
-        ['更新', fmtQuoteTime(quote.time)],
+        ['更新', data.fetched_at || fmtQuoteTime(quote.time)],
         ['行情', quote.delayed ? '延迟' : (data.source === 'demo' ? '模拟' : '实时')],
       ];
       $('qMeta').innerHTML = meta

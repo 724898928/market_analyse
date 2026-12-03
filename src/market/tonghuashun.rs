@@ -127,6 +127,37 @@ fn parse_bars(raw: &str) -> Vec<KlineBar> {
     bars
 }
 
+fn quote_from_bar(code: &str, bars: &[KlineBar]) -> Option<Quote> {
+    let last = bars.last()?;
+    let prev_close = bars.iter().rev().nth(1).map(|bar| bar.close);
+    let change = prev_close.map(|prev| last.close - prev);
+    let change_pct = prev_close
+        .filter(|prev| *prev > 0.0)
+        .map(|prev| (last.close - prev) / prev * 100.0);
+    let digits: String = last.label.chars().filter(|c| c.is_ascii_digit()).collect();
+    let time = if digits.len() >= 12 {
+        format!("{digits}00")
+    } else {
+        format!("{digits}150000")
+    };
+
+    Some(Quote {
+        name: String::new(),
+        code: code.to_string(),
+        price: Some(last.close),
+        high: Some(last.high),
+        low: Some(last.low),
+        open: Some(last.open),
+        prev_close,
+        change,
+        change_pct,
+        volume: Some(last.volume),
+        amount: Some(last.amount),
+        time: Some(time),
+        delayed: false,
+    })
+}
+
 async fn fetch_quote(http: &reqwest::Client, code: &str, bars: &[KlineBar]) -> Option<Quote> {
     let url = format!("https://d.10jqka.com.cn/v6/line/hs_{code}/01/today.js");
     let bytes = fetch_url(http, &url).await.ok()?;
@@ -135,32 +166,49 @@ async fn fetch_quote(http: &reqwest::Client, code: &str, bars: &[KlineBar]) -> O
     let node = value.get(format!("hs_{code}"))?;
     let field = |key: &str| node.get(key).and_then(value_as_f64);
     let price = field("11")?;
-    let prev_close = bars
-        .iter()
-        .rev()
-        .nth(1)
-        .map(|bar| bar.close)
-        .or_else(|| field("66"));
+    let open = field("7");
+    let high = field("8");
+    let low = field("9");
+    let volume = field("13");
+
+    let date = node.get("1").and_then(Value::as_str).unwrap_or("");
+    let clock = node.get("dt").and_then(Value::as_str).unwrap_or("");
+    let time = NaiveDate::parse_from_str(date, "%Y%m%d").ok().and_then(|day| {
+        chrono::NaiveTime::parse_from_str(clock, "%H%M")
+            .ok()
+            .map(|value| format!("{}{}00", day.format("%Y%m%d"), value.format("%H%M")))
+    });
+    let bar_date: String = bars
+        .last()
+        .map(|bar| bar.label.chars().filter(|c| c.is_ascii_digit()).take(8).collect())
+        .unwrap_or_default();
+    if open.is_none()
+        || high.is_none()
+        || low.is_none()
+        || volume.unwrap_or(0.0) <= 0.0
+        || time.is_none()
+        || date < bar_date.as_str()
+    {
+        return quote_from_bar(code, bars);
+    }
+
+    let prev_close = bars.iter().rev().nth(1).map(|bar| bar.close).or(field("66"));
     let change = prev_close.map(|prev| price - prev);
     let change_pct = prev_close
         .filter(|prev| *prev > 0.0)
         .map(|prev| (price - prev) / prev * 100.0);
-    let date = node.get("1").and_then(Value::as_str).unwrap_or("");
-    let time = NaiveDate::parse_from_str(date, "%Y%m%d")
-        .ok()
-        .map(|day| format!("{}150000", day.format("%Y%m%d")));
 
     Some(Quote {
         name: String::new(),
         code: code.to_string(),
         price: Some(price),
-        high: field("8"),
-        low: field("9"),
-        open: field("7"),
+        high,
+        low,
+        open,
         prev_close,
         change,
         change_pct,
-        volume: field("13"),
+        volume,
         amount: field("19"),
         time,
         delayed: false,
@@ -186,5 +234,19 @@ mod tests {
     #[test]
     fn rejects_invalid_jsonp() {
         assert!(jsonp_value("no json here").is_err());
+    }
+
+    #[test]
+    fn quote_time_matches_last_bar() {
+        let bars = clean_bars(
+            parse_bars(
+                "20261201,10.12,10.26,10.03,10.26,73191548,744227660.00;\
+                 20261202,10.17,10.38,10.10,10.26,72897662,749426330.00",
+            ),
+            10,
+        );
+        let quote = quote_from_bar("600000", &bars).unwrap();
+        assert_eq!(quote.time.as_deref(), Some("20261202150000"));
+        assert_eq!(quote.price, Some(10.26));
     }
 }

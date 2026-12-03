@@ -61,6 +61,7 @@ pub struct PinLimitInput {
 pub struct KlineResponse {
     pub symbol: String,
     pub name: String,
+    pub fetched_at: String,
     pub period: String,
     pub period_label: String,
     pub adjust: u8,
