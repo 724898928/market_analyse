@@ -1,4 +1,11 @@
+use std::io::{Read, Write};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::Utc;
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
@@ -6,6 +13,34 @@ use crate::prediction::open_db;
 
 const DEFAULT_PIN_LIMIT: usize = 5;
 const MAX_PIN_LIMIT: usize = 50;
+const CONTENT_PREFIX: &str = "ZLIB1:";
+
+fn compress_content(content: &str) -> Result<String, String> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(content.as_bytes())
+        .map_err(|error| format!("压缩笔记内容失败: {error}"))?;
+    let bytes = encoder
+        .finish()
+        .map_err(|error| format!("压缩笔记内容失败: {error}"))?;
+    Ok(format!("{CONTENT_PREFIX}{}", BASE64.encode(bytes)))
+}
+
+fn decompress_content(content: &str) -> String {
+    let Some(encoded) = content.strip_prefix(CONTENT_PREFIX) else {
+        return content.to_string();
+    };
+    let Ok(bytes) = BASE64.decode(encoded) else {
+        return content.to_string();
+    };
+    let mut decoder = ZlibDecoder::new(&bytes[..]);
+    let mut decoded = String::new();
+    if decoder.read_to_string(&mut decoded).is_ok() {
+        decoded
+    } else {
+        content.to_string()
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct Note {
@@ -75,7 +110,7 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> Result<Note, rusqlite::Error> {
     Ok(Note {
         id: row.get(0)?,
         title: row.get(1)?,
-        content: row.get(2)?,
+        content: decompress_content(&row.get::<_, String>(2)?),
         created_at: row.get(3)?,
         updated_at: row.get(4)?,
         pinned: row.get::<_, i64>(5)? != 0,
@@ -205,6 +240,7 @@ pub fn list() -> Result<NoteList, String> {
 
 pub fn add(input: NoteInput) -> Result<Note, String> {
     let (title, content) = normalize(input);
+    let content = compress_content(&content)?;
     let now = Utc::now().to_rfc3339();
     let conn = open_db()?;
     conn.execute(
@@ -220,6 +256,7 @@ pub fn update(input: NoteUpdate) -> Result<Option<Note>, String> {
         title: input.title,
         content: input.content,
     });
+    let content = compress_content(&content)?;
     let now = Utc::now().to_rfc3339();
     let conn = open_db()?;
     conn.execute(
@@ -235,4 +272,25 @@ pub fn remove(id: i64) -> Result<(), String> {
     conn.execute("DELETE FROM notes WHERE id=?1", params![id])
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compresses_and_restores_content() {
+        let original = "<p>交易心得</p>".repeat(20);
+        let stored = compress_content(&original).unwrap();
+        assert!(stored.starts_with(CONTENT_PREFIX));
+        assert!(stored.len() < original.len());
+        assert_eq!(decompress_content(&stored), original);
+    }
+
+    #[test]
+    fn keeps_legacy_uncompressed_content() {
+        let legacy = "<p>旧笔记</p>";
+        assert_eq!(decompress_content(legacy), legacy);
+        assert_eq!(decompress_content("ZLIB1:not-base64"), "ZLIB1:not-base64");
+    }
 }
