@@ -783,7 +783,7 @@
       <div id="status" class="status">准备加载行情数据…</div>
       <div class="chart-head">
         <h2>K线</h2>
-        <span class="hint">红涨绿跌 · MA5 / MA10 / MA20 分别为 5 / 10 / 20 根K线收盘价的简单移动平均线（橙 / 紫 / 蓝）· 含成交量</span>
+        <span class="hint">红涨绿跌 · MA5 / MA10 / MA20 分别为 5 / 10 / 20 根K线收盘价的简单移动平均线（橙 / 紫 / 蓝）· 同色虚线为均线预测（含未来3根）· 含成交量</span>
       </div>
       <div id="klineChart" class="chart"></div>
     </section>
@@ -1571,6 +1571,26 @@
     }
 
     function renderKline(data, dates, closes, ohlc, volumes, start, end) {
+      const n = data.bars.length;
+      const futureLabels = futureDates(data, 3);
+      const chartDates = dates.concat(futureLabels);
+      const results = {};
+      SERIES.forEach((series) => { results[series.key] = compareSeries(data, series); });
+      const predictedSeries = SERIES.map((series) => {
+        const result = results[series.key];
+        const values = result.predicted.slice();
+        values[n - 1] = result.ma[n - 1];
+        return {
+          name: series.name + ' 预测',
+          type: 'line',
+          data: values,
+          showSymbol: false,
+          smooth: false,
+          lineStyle: { width: 1.2, color: series.color, type: 'dashed', opacity: 0.9 },
+          emphasis: { focus: 'series' },
+        };
+      });
+      const futureSeries = futurePointsSeries(data, results, n - 1, futureLabels);
       const tooltip = {
         trigger: 'axis',
         axisPointer: { type: 'cross', label: { backgroundColor: '#1f2937' } },
@@ -1580,6 +1600,14 @@
         formatter(params) {
           const index = params[0] && params[0].dataIndex;
           if (index == null) return '';
+          if (index >= n) {
+            const rows = SERIES.map((series) => {
+              const value = results[series.key].predicted[index];
+              return '<div class="tt-row">' + series.name + ' 预测 <b style="color:' +
+                series.color + '">' + fmtPrice(value) + '</b></div>';
+            }).join('');
+            return '<div class="tt-title">' + futureLabels[index - n] + '（预测）</div>' + rows;
+          }
           const bar = data.bars[index];
           const prev = index > 0 ? data.bars[index - 1] : null;
           const pct = prev && prev.close !== 0 ? ((bar.close - prev.close) / prev.close) * 100 : null;
@@ -1599,7 +1627,8 @@
         animation: false,
         backgroundColor: 'transparent',
         legend: {
-          data: ['K线', 'MA5', 'MA10', 'MA20'],
+          data: ['K线', 'MA5', 'MA10', 'MA20']
+            .concat(predictedSeries.map((series) => series.name), [futureSeries.name]),
           top: 0,
           textStyle: { color: '#9ca3af' },
           itemWidth: 14,
@@ -1614,7 +1643,7 @@
         xAxis: [
           {
             type: 'category',
-            data: dates,
+            data: chartDates,
             boundaryGap: true,
             gridIndex: 0,
             axisLine: { lineStyle: { color: '#374151' } },
@@ -1624,7 +1653,7 @@
           },
           {
             type: 'category',
-            data: dates,
+            data: chartDates,
             boundaryGap: true,
             gridIndex: 1,
             axisLine: { lineStyle: { color: '#374151' } },
@@ -1677,6 +1706,14 @@
             showSymbol: false,
             smooth: true,
             lineStyle: { width: 1, color: '#f59e0b' },
+            markLine: {
+              silent: true,
+              symbol: 'none',
+              animation: false,
+              label: { show: true, formatter: '当前', position: 'end', color: '#facc15', fontSize: 10 },
+              lineStyle: { color: '#facc15', width: 1, type: 'dashed', opacity: 0.7 },
+              data: [{ xAxis: data.bars[n - 1].date }],
+            },
           },
           {
             name: 'MA10',
@@ -1702,7 +1739,7 @@
             data: volumes,
             barWidth: '60%',
           },
-        ],
+        ].concat(predictedSeries, [futureSeries]),
       }, true);
     }
 
