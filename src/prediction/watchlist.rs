@@ -142,24 +142,6 @@ pub fn set_pin(symbol: &str, pinned: bool) -> Result<PinState, String> {
     })
 }
 
-pub fn record_analysis(symbol: &str, name: &str) -> Result<(), String> {
-    if symbol.trim().is_empty() || symbol.eq_ignore_ascii_case("demo") {
-        return Ok(());
-    }
-    let (symbol, name) = clean_watch_input(symbol, name);
-    let conn = open_db()?;
-    let now = Utc::now().to_rfc3339();
-    conn.execute(
-        "INSERT INTO watchlist (symbol, name, created_at, analyzed_at, hits)
-         VALUES (?1, ?2, ?3, ?3, 1)
-         ON CONFLICT(symbol) DO UPDATE SET
-             name=excluded.name, analyzed_at=excluded.analyzed_at, hits=watchlist.hits+1",
-        params![symbol, name, now],
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(())
-}
-
 pub fn add_watch(symbol: &str, name: &str) -> Result<(), String> {
     let (symbol, name) = clean_watch_input(symbol, name);
     if symbol.is_empty() {

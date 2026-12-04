@@ -207,6 +207,7 @@
     .leaders-actions input#watchSymbol { max-width: 240px; }
     .leaders-actions input#watchName { max-width: 150px; }
     .watch-remove { height: 26px; padding: 0 10px; font-size: 12px; }
+    .watch-add { height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
     .watch-pin { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
     .watch-pin.active { background: rgba(59, 130, 246, 0.18); border-color: rgba(59, 130, 246, 0.5); color: #93c5fd; }
     #watchBody tr.pinned { background: rgba(59, 130, 246, 0.08); }
@@ -656,7 +657,7 @@
           <button id="watchBatchRemove" class="ghost" type="button">批量删除</button>
         </div>
       </summary>
-      <div id="watchSummary" class="hint leaders-summary">分析过的股票会自动加入；置顶股票排在前面，首个代码为默认行情；点击行加载K线，勾选后可批量删除</div>
+      <div id="watchSummary" class="hint leaders-summary">通过输入框或龙头股“加自选”手动添加；置顶股票排在前面，首个代码为默认行情；点击行加载K线，勾选后可批量删除</div>
       <div class="leaders-table-wrap">
         <table>
           <thead>
@@ -689,7 +690,7 @@
           <button id="leadersRefresh" class="ghost" type="button">刷新</button>
         </div>
       </summary>
-      <div id="leadersSummary" class="hint leaders-summary">按连板数排序 · 点击行查看K线</div>
+      <div id="leadersSummary" class="hint leaders-summary">按连板数排序 · 点击行查看K线 · 点击“加自选”手动加入自选股</div>
       <div id="leadersListWrap" class="leaders-table-wrap">
         <table>
           <thead>
@@ -704,6 +705,7 @@
               <th>换手率</th>
               <th>成交额</th>
               <th>行业</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody id="leadersBody">
@@ -766,10 +768,10 @@
         </div>
         <table class="task-table">
           <thead>
-            <tr><th>代码</th><th>名称 / 行业</th><th>现价 / 涨跌</th><th>连板</th><th>MA5</th><th>MA10</th><th>MA20</th></tr>
+            <tr><th>代码</th><th>名称 / 行业</th><th>现价 / 涨跌</th><th>连板</th><th>MA5</th><th>MA10</th><th>MA20</th><th>操作</th></tr>
           </thead>
           <tbody id="taskBody">
-            <tr><td colspan="7" class="table-empty">切换到任务筛选后自动加载…</td></tr>
+            <tr><td colspan="8" class="table-empty">切换到任务筛选后自动加载…</td></tr>
           </tbody>
         </table>
       </div>
@@ -1931,7 +1933,7 @@
             '</tr>';
         }).join('');
         $('watchCheckAll').checked = false;
-        $('watchBody').innerHTML = rows || '<tr><td colspan="6" class="table-empty">暂无自选股，分析过的股票会自动加入</td></tr>';
+        $('watchBody').innerHTML = rows || '<tr><td colspan="6" class="table-empty">暂无自选股，可通过输入框或龙头股“加自选”添加</td></tr>';
         const pinnedCount = items.filter((item) => item.pinned).length;
         $('watchSummary').textContent = '共 ' + items.length + ' 只 · 置顶 ' + pinnedCount + ' / ' + limit +
           ' · 首个代码为默认行情 · 点击行加载，勾选后可批量删除';
@@ -2002,6 +2004,20 @@
         setStatus('已添加自选股 ' + symbol, 'ok');
       } catch (error) {
         setStatus('添加自选股失败：' + error.message, 'error');
+      }
+    }
+
+    async function addLeaderToWatch(symbol, name) {
+      const params = new URLSearchParams({ symbol, name: name || '' });
+      try {
+        const response = await fetch('/api/watchlist/add?' + params.toString(), { method: 'POST' });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        setStatus('已手动加入自选股 ' + symbol, 'ok');
+        loadWatchlist();
+      } catch (error) {
+        setStatus('加入自选股失败：' + error.message, 'error');
       }
     }
 
@@ -2614,7 +2630,7 @@
       leadersState.loading = true;
       const body = $('leadersBody');
       if (!silent) {
-        body.innerHTML = '<tr><td colspan="10" class="table-empty">正在加载龙头股…</td></tr>';
+        body.innerHTML = '<tr><td colspan="11" class="table-empty">正在加载龙头股…</td></tr>';
         $('industryBody').innerHTML = '<tr><td colspan="9" class="table-empty">正在统计行业分布…</td></tr>';
       }
       $('leadersRefresh').disabled = true;
@@ -2638,7 +2654,7 @@
         leadersState.data = data;
         renderLeaders(data);
       } catch (error) {
-        body.innerHTML = '<tr><td colspan="10" class="table-empty error">龙头股加载失败：' +
+        body.innerHTML = '<tr><td colspan="11" class="table-empty error">龙头股加载失败：' +
           escapeHtml(error.message) + '</td></tr>';
         $('industryBody').innerHTML = '<tr><td colspan="9" class="table-empty error">行业统计加载失败</td></tr>';
         $('leadersDate').textContent = '';
@@ -2685,12 +2701,12 @@
         const task = leadersState.taskData;
         const matched = filterTaskItems().length;
         $('leadersSummary').textContent = '任务筛选：' + taskFilterLabel() +
-          (task ? ' · 符合 ' + matched + ' / ' + task.total + ' 只 · 点击行查看K线' : '');
+          (task ? ' · 符合 ' + matched + ' / ' + task.total + ' 只 · 点击行查看K线 · 可手动加自选' : '');
         return;
       }
       const data = leadersState.data;
       if (!data) {
-        $('leadersSummary').textContent = '按连板数排序 · 点击行查看K线';
+        $('leadersSummary').textContent = '按连板数排序 · 点击行查看K线 · 可手动加自选';
         return;
       }
       const industries = data.industries || [];
@@ -2702,7 +2718,7 @@
       const filter = data.industry ? ' · 行业：' + data.industry : '';
       $('leadersSummary').textContent =
         (data.total > 0 ? '共 ' + data.total + ' 只涨停股' : '暂无涨停股') +
-        filter + ' · 覆盖 ' + industries.length + ' 个行业 · 按连板数排序 · 点击行查看K线';
+        filter + ' · 覆盖 ' + industries.length + ' 个行业 · 按连板数排序 · 点击行查看K线 · 可手动加自选';
     }
 
     async function loadTask(force = false) {
@@ -2714,7 +2730,7 @@
       }
       leadersState.taskLoading = true;
       const body = $('taskBody');
-      body.innerHTML = '<tr><td colspan="7" class="table-empty">正在筛选任务股…</td></tr>';
+      body.innerHTML = '<tr><td colspan="8" class="table-empty">正在筛选任务股…</td></tr>';
       $('leadersRefresh').disabled = true;
       try {
         const response = await fetch('/api/task');
@@ -2726,7 +2742,7 @@
         renderTask();
         updateLeadersSummary();
       } catch (error) {
-        body.innerHTML = '<tr><td colspan="7" class="table-empty error">任务筛选失败：' +
+        body.innerHTML = '<tr><td colspan="8" class="table-empty error">任务筛选失败：' +
           escapeHtml(error.message) + '</td></tr>';
         $('leadersSummary').textContent = '任务筛选失败 · 可点击刷新重试';
       } finally {
@@ -2750,7 +2766,7 @@
       leadersState.taskItems = items;
       $('taskCount').textContent = '符合 ' + items.length + ' / ' + (data ? data.total : 0) + ' 只';
       if (!items.length) {
-        body.innerHTML = '<tr><td colspan="7" class="table-empty">当前没有满足 ' +
+        body.innerHTML = '<tr><td colspan="8" class="table-empty">当前没有满足 ' +
           escapeHtml(taskFilterLabel()) + ' 的股票</td></tr>';
         renderTaskPagination(data, 0);
         return;
@@ -2775,6 +2791,9 @@
           '<td>' + taskCell(item.ma5) + '</td>' +
           '<td>' + taskCell(item.ma10) + '</td>' +
           '<td>' + taskCell(item.ma20) + '</td>' +
+          '<td><button type="button" class="ghost watch-add" data-watch-add="' +
+            escapeHtml(item.symbol) + '" data-watch-name="' + escapeHtml(item.name || '') +
+            '" title="手动加入自选股">加自选</button></td>' +
           '</tr>';
       }).join('');
       renderTaskPagination(data, totalPages);
@@ -2869,8 +2888,8 @@
 
       const body = $('leadersBody');
       if (!data.items || data.items.length === 0) {
-        body.innerHTML = '<tr><td colspan="10" class="table-empty">' +
-          (data.industry ? '该行业暂无涨停龙头股' : '当日暂无涨停龙头股') + '</td></tr>';
+          body.innerHTML = '<tr><td colspan="11" class="table-empty">' +
+            (data.industry ? '该行业暂无涨停龙头股' : '当日暂无涨停龙头股') + '</td></tr>';
         renderLeaderPagination(data);
         return;
       }
@@ -2902,6 +2921,9 @@
           '<td>' + turnover + '</td>' +
           '<td>' + fmtCompact(item.amount) + '</td>' +
           '<td class="leader-industry">' + escapeHtml(item.industry || '-') + '</td>' +
+          '<td><button type="button" class="ghost watch-add" data-watch-add="' +
+            escapeHtml(item.symbol) + '" data-watch-name="' + escapeHtml(item.name || '') +
+            '" title="手动加入自选股">加自选</button></td>' +
           '</tr>';
       }).join('');
       renderLeaderPagination(data);
@@ -3149,6 +3171,11 @@
       if (page !== leadersState.page) loadLeaders(page);
     });
     $('leadersBody').addEventListener('click', (event) => {
+      const addButton = event.target.closest('button[data-watch-add]');
+      if (addButton) {
+        addLeaderToWatch(addButton.dataset.watchAdd, addButton.dataset.watchName || '');
+        return;
+      }
       const row = event.target.closest('tr[data-symbol]');
       if (!row) return;
       const symbol = row.dataset.symbol;
@@ -3173,7 +3200,13 @@
       leadersState.taskPage = page;
       renderTask();
       updateLeadersSummary();
-    });    $('taskBody').addEventListener('click', (event) => {
+    });
+    $('taskBody').addEventListener('click', (event) => {
+      const addButton = event.target.closest('button[data-watch-add]');
+      if (addButton) {
+        addLeaderToWatch(addButton.dataset.watchAdd, addButton.dataset.watchName || '');
+        return;
+      }
       const row = event.target.closest('tr[data-symbol]');
       if (!row) return;
       const symbol = row.dataset.symbol;

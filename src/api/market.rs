@@ -158,8 +158,6 @@ fn build_response(
             "有效K线数量不足，至少需要3根".to_string(),
         ));
     }
-    let _ = prediction::record_analysis(&symbol, &name);
-
     let (unit, x_axis) = match mode {
         "index" => (
             "根".to_string(),
