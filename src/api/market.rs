@@ -6,9 +6,7 @@ use super::dto::{
 };
 use super::{ApiError, AppState};
 use crate::control::deriv::{derivatives_sparse, moving_average as moving_average_series};
-use crate::market::{
-    demo_kline, demo_quote, fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol,
-};
+use crate::market::{fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol};
 use crate::model::{DataSource, KlineBar, Market, Period, Quote};
 use crate::prediction;
 
@@ -39,26 +37,6 @@ pub async fn api_kline(
         return Err(ApiError::BadRequest(
             "mode 只能是 time、trading 或 index".to_string(),
         ));
-    }
-
-    if symbol.eq_ignore_ascii_case("demo") {
-        let data = demo_kline(limit);
-        let quote = Some(demo_quote(&data));
-        let adjust_note = (adjust != 0).then(|| "模拟数据不涉及复权".to_string());
-        return build_response(
-            symbol,
-            data.name,
-            "demo",
-            period,
-            0,
-            adjust,
-            adjust_note,
-            smooth,
-            &mode,
-            data.bars,
-            quote,
-        )
-        .map(Json);
     }
 
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
@@ -117,9 +95,6 @@ pub async fn api_quote(
         return Err(ApiError::BadRequest("请输入股票代码".to_string()));
     }
     let source = DataSource::parse(query.source.as_deref()).map_err(ApiError::BadRequest)?;
-    if symbol.eq_ignore_ascii_case("demo") {
-        return Ok(Json(demo_quote(&demo_kline(120))));
-    }
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     fetch_quote(&state.http, &symbol_info, source)
         .await
@@ -218,16 +193,14 @@ fn build_response(
     };
 
     let series_data = [("ma5", 5usize), ("ma10", 10usize), ("ma20", 20usize)];
-    if !symbol.eq_ignore_ascii_case("demo") {
-        let _ = prediction::record_predictions(
-            &symbol,
-            period.klt(),
-            source,
-            mode,
-            &bars,
-            &series_data,
-        );
-    }
+    let _ = prediction::record_predictions(
+        &symbol,
+        period.klt(),
+        source,
+        mode,
+        &bars,
+        &series_data,
+    );
 
     let out_bars = bars
         .into_iter()

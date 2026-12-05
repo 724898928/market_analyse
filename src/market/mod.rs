@@ -1,5 +1,4 @@
 mod bars;
-mod demo;
 mod eastmoney;
 mod leaders;
 mod symbol;
@@ -8,7 +7,6 @@ mod time;
 mod tonghuashun;
 mod util;
 
-pub use demo::{demo_kline, demo_quote};
 pub use leaders::fetch_daily_leaders;
 pub use symbol::parse_symbol;
 
