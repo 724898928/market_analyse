@@ -1,11 +1,18 @@
 use axum::Json;
 use serde_json::json;
 
+use axum::extract::Query;
+
 use super::ApiError;
+use super::dto::NoteQuery;
 use crate::control::notes;
 
-pub async fn api_notes() -> Result<Json<notes::NoteList>, ApiError> {
-    notes::list().map(Json).map_err(ApiError::Upstream)
+pub async fn api_notes(
+    Query(query): Query<NoteQuery>,
+) -> Result<Json<notes::NoteList>, ApiError> {
+    notes::list(query.symbol.as_deref())
+        .map(Json)
+        .map_err(ApiError::Upstream)
 }
 
 pub async fn api_note_pin(

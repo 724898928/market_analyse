@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::control::chip::ChipDistribution;
 use crate::model::Quote;
 
 #[derive(Debug, Deserialize)]
@@ -11,6 +12,11 @@ pub struct KlineQuery {
     pub smooth: Option<usize>,
     pub mode: Option<String>,
     pub source: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NoteQuery {
+    pub symbol: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,6 +80,7 @@ pub struct KlineResponse {
     pub source: String,
     pub bars: Vec<BarOut>,
     pub deriv: DerivOut,
+    pub chip: Option<ChipDistribution>,
     pub quote: Option<Quote>,
 }
 

@@ -45,6 +45,7 @@ fn decompress_content(content: &str) -> String {
 #[derive(Debug, Serialize)]
 pub struct Note {
     pub id: i64,
+    pub symbol: String,
     pub title: String,
     pub content: String,
     pub created_at: String,
@@ -71,6 +72,8 @@ pub struct NotePinState {
 pub struct NoteInput {
     pub title: String,
     pub content: String,
+    #[serde(default)]
+    pub symbol: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,14 +99,15 @@ pub struct NotePinLimitInput {
     pub pin_limit: usize,
 }
 
-fn normalize(input: NoteInput) -> (String, String) {
+fn normalize(input: NoteInput) -> (String, String, String) {
     let title = input.title.trim();
     let title = if title.is_empty() {
         "未命名笔记".to_string()
     } else {
         title.to_string()
     };
-    (title, input.content)
+    let symbol = input.symbol.unwrap_or_default().trim().to_string();
+    (symbol, title, input.content)
 }
 
 fn row_to_note(row: &rusqlite::Row<'_>) -> Result<Note, rusqlite::Error> {
@@ -115,12 +119,13 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> Result<Note, rusqlite::Error> {
         updated_at: row.get(4)?,
         pinned: row.get::<_, i64>(5)? != 0,
         pin_order: row.get(6)?,
+        symbol: row.get(7)?,
     })
 }
 
 fn get(conn: &Connection, id: i64) -> Result<Option<Note>, String> {
     conn.query_row(
-        "SELECT id, title, content, created_at, updated_at, pinned, pin_order
+        "SELECT id, title, content, created_at, updated_at, pinned, pin_order, symbol
          FROM notes WHERE id=?1",
         params![id],
         row_to_note,
@@ -217,17 +222,19 @@ pub fn set_pin(id: i64, pinned: bool) -> Result<NotePinState, String> {
     })
 }
 
-pub fn list() -> Result<NoteList, String> {
+pub fn list(symbol_filter: Option<&str>) -> Result<NoteList, String> {
     let conn = open_db()?;
+    let filter = symbol_filter.unwrap_or("").trim();
     let mut statement = conn
         .prepare(
-            "SELECT id, title, content, created_at, updated_at, pinned, pin_order
+            "SELECT id, title, content, created_at, updated_at, pinned, pin_order, symbol
              FROM notes
+             WHERE ?1 = '' OR symbol = ?1
              ORDER BY pinned DESC, pin_order ASC, updated_at DESC, id DESC",
         )
         .map_err(|error| error.to_string())?;
     let items = statement
-        .query_map([], row_to_note)
+        .query_map(params![filter], row_to_note)
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
@@ -239,22 +246,24 @@ pub fn list() -> Result<NoteList, String> {
 }
 
 pub fn add(input: NoteInput) -> Result<Note, String> {
-    let (title, content) = normalize(input);
+    let (symbol, title, content) = normalize(input);
     let content = compress_content(&content)?;
     let now = Utc::now().to_rfc3339();
     let conn = open_db()?;
     conn.execute(
-        "INSERT INTO notes (title, content, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-        params![title, content, now],
+        "INSERT INTO notes (title, content, created_at, updated_at, symbol)
+         VALUES (?1, ?2, ?3, ?3, ?4)",
+        params![title, content, now, symbol],
     )
     .map_err(|error| error.to_string())?;
     get(&conn, conn.last_insert_rowid())?.ok_or_else(|| "保存笔记失败".to_string())
 }
 
 pub fn update(input: NoteUpdate) -> Result<Option<Note>, String> {
-    let (title, content) = normalize(NoteInput {
+    let (_, title, content) = normalize(NoteInput {
         title: input.title,
         content: input.content,
+        symbol: None,
     });
     let content = compress_content(&content)?;
     let now = Utc::now().to_rfc3339();
@@ -277,6 +286,18 @@ pub fn remove(id: i64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_symbol_and_title() {
+        let (symbol, title, content) = normalize(NoteInput {
+            title: "  ".to_string(),
+            content: "正文".to_string(),
+            symbol: Some(" sh600000 ".to_string()),
+        });
+        assert_eq!(symbol, "sh600000");
+        assert_eq!(title, "未命名笔记");
+        assert_eq!(content, "正文");
+    }
 
     #[test]
     fn compresses_and_restores_content() {

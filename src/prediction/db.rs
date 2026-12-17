@@ -59,7 +59,8 @@ pub fn open_db() -> Result<Connection, String> {
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL,
               pinned INTEGER NOT NULL DEFAULT 0,
-              pin_order INTEGER NOT NULL DEFAULT 0
+              pin_order INTEGER NOT NULL DEFAULT 0,
+              symbol TEXT NOT NULL DEFAULT ''
           );",
     )
     .map_err(|error| error.to_string())?;
@@ -121,5 +122,48 @@ fn ensure_note_columns(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
     }
+    if !columns.iter().any(|column| column == "symbol") {
+        conn.execute(
+            "ALTER TABLE notes ADD COLUMN symbol TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_legacy_notes_table() {
+        let path = std::env::temp_dir().join(format!(
+            "market_analyse_notes_migrate_{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        ensure_note_columns(&conn).unwrap();
+        let mut statement = conn.prepare("PRAGMA table_info(notes)").unwrap();
+        let columns = statement
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(columns.iter().any(|column| column == "symbol"));
+        drop(statement);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
 }

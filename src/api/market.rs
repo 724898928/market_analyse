@@ -5,6 +5,7 @@ use super::dto::{
     BarOut, DerivOut, KlineQuery, KlineResponse, LeadersQuery, QuoteQuery, SeriesOut,
 };
 use super::{ApiError, AppState};
+use crate::control::chip::{DEFAULT_BINS, chip_distribution};
 use crate::control::deriv::{derivatives_sparse, moving_average as moving_average_series};
 use crate::market::{fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol};
 use crate::model::{DataSource, KlineBar, Market, Period, Quote};
@@ -202,6 +203,8 @@ fn build_response(
         &series_data,
     );
 
+    let chip = chip_distribution(&bars, DEFAULT_BINS);
+
     let out_bars = bars
         .into_iter()
         .map(|bar| BarOut {
@@ -233,6 +236,7 @@ fn build_response(
         source: source.to_string(),
         bars: out_bars,
         deriv,
+        chip,
         quote,
     })
 }

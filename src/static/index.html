@@ -145,6 +145,13 @@
     }
     #historyChart { height: 360px; }
     .history-summary { display: flex; align-items: baseline; gap: 16px; margin: 6px 0 8px; }
+    .chip-summary {
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px;
+      margin: 6px 0 8px; font-size: 12px; color: var(--muted);
+    }
+    .chip-summary b { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .chip-summary b.profit { color: var(--up); }
+    .chip-summary b.loss { color: var(--down); }
     .quote { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; }
     .quote-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
     .tag {
@@ -178,6 +185,51 @@
     .note h2 { margin: 0; font-size: 15px; }
     .note strong { color: #cbd5e1; font-weight: 600; }
     .hidden { display: none !important; }
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(3, 7, 18, 0.78);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      width: min(640px, 100%); max-height: 86vh; overflow: auto;
+      background: #111827; border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px 18px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .modal-head h3 { margin: 0; font-size: 16px; }
+    .watch-note-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 14px; }
+    .watch-note-item {
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .watch-note-item-head {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    }
+    .watch-note-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .watch-note-item-title { font-weight: 600; font-size: 13px; }
+    .watch-note-item-time { color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .watch-note-item-body {
+      white-space: pre-wrap; font-size: 12px; line-height: 1.5; margin-top: 6px;
+      max-height: 160px; overflow: auto;
+    }
+    .watch-note-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 12px 0; }
+    .watch-note-form { display: flex; flex-direction: column; gap: 10px; }
+    .watch-note-form textarea {
+      width: 100%; min-height: 88px; resize: vertical;
+      background: #0b1220; color: var(--text); border: 1px solid #273244;
+      border-radius: 8px; padding: 8px 10px; font: inherit; outline: none;
+    }
+    .watch-note-form textarea:focus { border-color: var(--accent); }
+    .watch-note-form button { align-self: flex-start; }
+    .watch-note-action { height: auto; padding: 2px 8px; font-size: 11px; }
+    .watch-note-edit-title { width: 100%; margin-bottom: 8px; }
+    .watch-note-edit-content {
+      width: 100%; min-height: 90px; resize: vertical;
+      background: #0b1220; color: var(--text); border: 1px solid #273244;
+      border-radius: 8px; padding: 8px 10px; font: inherit; outline: none;
+    }
+    .watch-note-edit-content:focus { border-color: var(--accent); }
+    .watch-note-edit-actions { display: flex; gap: 8px; margin-top: 8px; }
     .tt-title { font-weight: 600; margin-bottom: 4px; }
     .tt-row { color: #cbd5e1; font-size: 12px; line-height: 1.6; }
     .leaders-head {
@@ -209,6 +261,7 @@
     .watch-remove { height: 26px; padding: 0 10px; font-size: 12px; }
     .watch-add { height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
     .watch-pin { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
+    .watch-note { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
     .watch-pin.active { background: rgba(59, 130, 246, 0.18); border-color: rgba(59, 130, 246, 0.5); color: #93c5fd; }
     #watchBody tr.pinned { background: rgba(59, 130, 246, 0.08); }
     #watchBody tr.pinned td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
@@ -598,7 +651,7 @@
           <button id="watchBatchRemove" class="ghost" type="button">批量删除</button>
         </div>
       </summary>
-      <div id="watchSummary" class="hint leaders-summary">通过输入框或龙头股“加自选”手动添加；置顶股票排在前面，首个代码为默认行情；点击行加载K线，勾选后可批量删除</div>
+      <div id="watchSummary" class="hint leaders-summary">通过输入框或龙头股“加自选”手动添加；置顶股票排在前面，首个代码为默认行情；点击行加载K线，点击“笔记”查看该股笔记，勾选后可批量删除</div>
       <div class="leaders-table-wrap">
         <table>
           <thead>
@@ -789,6 +842,15 @@
       <div id="klineChart" class="chart"></div>
     </section>
 
+    <section class="panel" id="chipPanel">
+      <div class="chart-head">
+        <h2>筹码分布</h2>
+        <span class="hint">横轴为筹码量、纵轴为成本价位 · 红色为获利筹码（成本低于现价），绿色为套牢筹码 · 鼠标在K线上移动即显示对应时点的筹码分布，移出后回到可见区间末端 · 虚线标注现价与平均成本</span>
+      </div>
+      <div class="chip-summary" id="chipSummary"></div>
+      <div id="chipChart" class="chart"></div>
+    </section>
+
     <section class="panel">
       <div class="chart-head">
         <h2>均线一阶导数 <span id="d1Unit"></span></h2>
@@ -884,6 +946,7 @@
         <li><strong>平滑窗口</strong>：默认 1 不额外平滑；大于 1 时先对 MA 均线再做简单移动平均，再计算导数，可进一步降低噪声，但会引入滞后。</li>
         <li><strong>数据清洗</strong>：剔除价格非正、最高价 / 最低价与开收盘不一致的异常K线，按时间排序并对重复时间戳保留最新一条，再截取所需数量。</li>
         <li><strong>复权</strong>：A股日 / 周 / 月K支持前复权与后复权；分钟K线以及港股、美股仅提供不复权数据，状态栏会提示实际复权方式。</li>
+        <li><strong>筹码分布</strong>：以当日均价为峰值，把每根K线成交量按三角形分布分摊到最高价与最低价之间的价格档位；每日按换手率对历史筹码做衰减（换手率 = 当日成交量 / 估算流通量），模拟筹码换手。对每根K线保存一帧筹码状态，鼠标在K线上移动时横向柱线图显示光标所在时点的筹码分布，移出后回到可见区间末端时点；获利比例统计成本低于该时点收盘价的筹码占比，平均成本为持仓成本加权均值，90% 成本区间取累积筹码 5% ~ 95% 的价格范围。流通量以窗口平均成交量估算，属简化模型，仅供研究，不构成投资建议。</li>
         <li><strong>数据源</strong>：可选同花顺、腾讯行情、东方财富备用通道；自动模式优先使用同花顺（A股日 / 周 / 月 / 60分钟），失败时依次回退腾讯与东方财富；港股 / 美股及其他分钟周期请使用腾讯行情。</li>
         <li><strong>每日龙头股</strong>：取东方财富涨停板池，按连板数从高到低排序并分页展示；"行业统计"按行业聚合涨停数、占比、连板、封单与成交额，点击行业可筛选个股，点击个股可加载K线。数据仅供学习研究，不构成投资建议。</li>
         <li><strong>任务筛选</strong>：在「每日龙头股」面板中切换到「任务筛选」，按最近均线动量筛选 MA5 上行、MA10 下行、MA20 下行的股票，并展示短期预测方向与数值。</li>
@@ -981,6 +1044,26 @@
     </section>
   </main>
 
+  <div id="watchNoteModal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="watchNoteTitle">
+      <div class="modal-head">
+        <h3 id="watchNoteTitle">股票笔记</h3>
+        <button id="watchNoteClose" class="ghost" type="button">关闭</button>
+      </div>
+      <div id="watchNoteStatus" class="status"></div>
+      <div id="watchNoteList" class="watch-note-list"></div>
+      <div class="watch-note-form">
+        <label>标题（可选）
+          <input id="watchNoteInputTitle" maxlength="120" placeholder="留空则自动生成" autocomplete="off">
+        </label>
+        <label>内容
+          <textarea id="watchNoteInputContent" placeholder="写下这只股票的观察、计划与复盘…"></textarea>
+        </label>
+        <button id="watchNoteAdd" type="button">添加笔记</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/assets/echarts.min.js"></script>
   <script>
     const UP = '#ef4444';
@@ -999,6 +1082,10 @@
     let lastZoomKey = '';
     let historySeq = 0;
     let lastZoom = null;
+    let chipState = null;
+    let chipZoomBound = false;
+    let chipPointerBound = false;
+    let chipShownIndex = -1;
     const leadersState = {
       page: 1,
       pageSize: 10,
@@ -1027,6 +1114,7 @@
         d2: echarts.init($('d2Chart')),
         compare: echarts.init($('compareChart')),
         history: echarts.init($('historyChart')),
+        chip: echarts.init($('chipChart')),
       };
       echarts.connect([charts.kline, charts.d1, charts.d2, charts.compare, charts.history]);
       window.addEventListener('resize', () => {
@@ -1560,6 +1648,7 @@
       loadHistory(data, dates, start, end);
       loadWatchlist();
       renderKline(data, dates, closes, ohlc, volumes, start, end);
+      renderChip(data, dates, start, end);
       charts.d1.setOption(
         derivativeOption('均线价格/' + data.unit, data.deriv, 'd1', dates, start, end, false),
         true
@@ -1741,6 +1830,172 @@
           },
         ].concat(predictedSeries, [futureSeries]),
       }, true);
+    }
+
+    function chipIndexFromZoom(end, count) {
+      if (!isFinite(end)) return count - 1;
+      const index = Math.round((end / 100) * (count + 2)) - 3;
+      return Math.max(0, Math.min(count - 1, index));
+    }
+
+    function updateChipFrame() {
+      if (!chipState) return;
+      const option = charts.kline.getOption();
+      const zoom = option.dataZoom && option.dataZoom[0];
+      drawChipFrame(chipIndexFromZoom(zoom ? zoom.end : 100, chipState.frames.length));
+    }
+
+    function chipIndexFromPointer(params) {
+      if (!chipState) return null;
+      const infos = params && params.axesInfo;
+      if (!infos || !infos.length) return null;
+      const info = infos.find((item) => item.axisDim === 'x') || infos[0];
+      if (!info || info.value == null) return null;
+      let index = info.value;
+      if (typeof index === 'string') index = chipState.dates.indexOf(index);
+      index = Number(index);
+      if (!isFinite(index)) return null;
+      return Math.max(0, Math.min(chipState.frames.length - 1, Math.round(index)));
+    }
+
+    function onChipPointer(params) {
+      const infos = params && params.axesInfo;
+      if (infos && infos.length && infos[0].status === 'hide') {
+        onChipPointerOut();
+        return;
+      }
+      const index = chipIndexFromPointer(params);
+      if (index != null) drawChipFrame(index);
+    }
+
+    function onChipPointerOut() {
+      updateChipFrame();
+    }
+
+    function drawChipFrame(index) {
+      if (!chipState) return;
+      const { frames, prices, dates } = chipState;
+      const frame = frames[index];
+      if (!frame || index === chipShownIndex) return;
+      chipShownIndex = index;
+      const total = frame.chips.reduce((sum, value) => sum + value, 0);
+      const nearestIndex = (target) => prices.reduce(
+        (best, price, i) => Math.abs(price - target) < Math.abs(prices[best] - target) ? i : best,
+        0
+      );
+      const priceIndex = nearestIndex(frame.current_price);
+      const costIndex = nearestIndex(frame.avg_cost);
+      const lossRatio = ((1 - frame.profit_ratio) * 100).toFixed(1);
+      $('chipSummary').innerHTML =
+        '<span>日期 <b>' + (dates[index] || '') + '</b></span>' +
+        '<span>现价 <b>' + fmtPrice(frame.current_price) + '</b></span>' +
+        '<span>获利比例 <b class="profit">' + (frame.profit_ratio * 100).toFixed(1) + '%</b></span>' +
+        '<span>套牢比例 <b class="loss">' + lossRatio + '%</b></span>' +
+        '<span>平均成本 <b>' + fmtPrice(frame.avg_cost) + '</b></span>' +
+        '<span>90% 成本区间 <b>' + fmtPrice(frame.cost_low) + ' ~ ' + fmtPrice(frame.cost_high) + '</b></span>';
+      charts.chip.setOption({
+        animation: false,
+        backgroundColor: 'transparent',
+        grid: { left: 64, right: 24, top: 18, bottom: 40 },
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          backgroundColor: 'rgba(17, 24, 39, 0.95)',
+          borderColor: '#374151',
+          textStyle: { color: '#e5e7eb' },
+          formatter(params) {
+            const point = params[0];
+            if (!point) return '';
+            const i = point.dataIndex;
+            const price = prices[i];
+            const volume = frame.chips[i];
+            const isProfit = price <= frame.current_price;
+            return '<div class="tt-title">成本 ' + fmtPrice(price) + '</div>' +
+              '<div class="tt-row">筹码占比 <b>' +
+              (total > 0 ? (volume / total * 100).toFixed(2) : '0.00') + '%</b></div>' +
+              '<div class="tt-row">状态 <b style="color:' + (isProfit ? UP : DOWN) + '">' +
+              (isProfit ? '获利' : '套牢') + '</b></div>';
+          },
+        },
+        xAxis: {
+          type: 'value',
+          name: '筹码量',
+          nameTextStyle: { color: '#6b7280', fontSize: 11 },
+          axisLabel: { color: '#9ca3af', fontSize: 10, formatter: fmtCompact },
+          axisLine: { lineStyle: { color: '#374151' } },
+          splitLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.06)' } },
+        },
+        yAxis: {
+          type: 'category',
+          data: prices,
+          axisLabel: {
+            color: '#9ca3af', fontSize: 10,
+            interval: Math.max(0, Math.floor(prices.length / 12)),
+          },
+          axisLine: { lineStyle: { color: '#374151' } },
+          axisTick: { show: false },
+          splitLine: { show: false },
+        },
+        series: [{
+          name: '筹码',
+          type: 'bar',
+          barWidth: '90%',
+          data: frame.chips.map((volume, i) => ({
+            value: volume,
+            itemStyle: {
+              color: prices[i] <= frame.current_price
+                ? 'rgba(239, 68, 68, 0.85)'
+                : 'rgba(34, 197, 94, 0.85)',
+            },
+          })),
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            animation: false,
+            data: [
+              {
+                yAxis: prices[priceIndex],
+                lineStyle: { color: '#facc15', width: 1.2, type: 'dashed' },
+                label: { formatter: '现价', position: 'end', color: '#facc15', fontSize: 10 },
+              },
+              {
+                yAxis: prices[costIndex],
+                lineStyle: { color: '#a78bfa', width: 1.2, type: 'dashed' },
+                label: { formatter: '均成本', position: 'end', color: '#a78bfa', fontSize: 10 },
+              },
+            ],
+          },
+        }],
+      }, true);
+    }
+
+    function renderChip(data, dates, start, end) {
+      const panel = $('chipPanel');
+      const chip = data.chip;
+      if (!chip || !chip.frames || chip.frames.length === 0 ||
+          !chip.prices || chip.prices.length === 0) {
+        panel.classList.add('hidden');
+        chipState = null;
+        chipShownIndex = -1;
+        return;
+      }
+      panel.classList.remove('hidden');
+      chipState = {
+        frames: chip.frames,
+        prices: chip.prices.map((price) => Number(price.toFixed(3))),
+        dates,
+      };
+      chipShownIndex = -1;
+      if (!chipZoomBound) {
+        charts.kline.on('dataZoom', updateChipFrame);
+        chipZoomBound = true;
+      }
+      if (!chipPointerBound) {
+        charts.kline.on('updateAxisPointer', onChipPointer);
+        charts.kline.on('globalout', onChipPointerOut);
+        chipPointerBound = true;
+      }
+      drawChipFrame(chipIndexFromZoom(end, chip.frames.length));
     }
 
     function derivativeOption(unit, deriv, field, dates, start, end, dashed) {
@@ -1927,6 +2182,8 @@
             '<td><button type="button" class="ghost watch-pin' + (pinned ? ' active' : '') +
               '" data-pin="' + escapeHtml(item.symbol) + '" data-pinned="' + (pinned ? '1' : '0') + '">' +
               (pinned ? '取消置顶' : '置顶') + '</button>' +
+              '<button type="button" class="ghost watch-note" data-note-symbol="' + escapeHtml(item.symbol) +
+              '" data-note-name="' + escapeHtml(item.name) + '">笔记</button>' +
               '<button type="button" class="ghost watch-remove" data-remove="' + escapeHtml(item.symbol) + '">删除</button></td>' +
             '</tr>';
         }).join('');
@@ -2056,6 +2313,164 @@
         setStatus('批量删除失败：' + error.message, 'error');
       } finally {
         button.disabled = false;
+      }
+    }
+
+    let watchNoteSymbol = '';
+    let watchNoteItems = {};
+
+    function setWatchNoteStatus(message, kind = '') {
+      const element = $('watchNoteStatus');
+      element.textContent = message;
+      element.className = 'status ' + kind;
+    }
+
+    function noteContentToText(value) {
+      const text = String(value || '');
+      if (!text || !looksLikeNoteHtml(text)) return decodeHtmlEntities(text);
+      const template = document.createElement('template');
+      template.innerHTML = noteContentToHtml(text).replace(/<br\s*\/?>/gi, '\n');
+      return (template.content.textContent || '').trim();
+    }
+
+    async function loadWatchNotes() {
+      if (!watchNoteSymbol) return;
+      try {
+        const params = new URLSearchParams({ symbol: watchNoteSymbol });
+        const response = await fetch('/api/notes?' + params.toString());
+        let data;
+        try { data = await response.json(); } catch (error) {
+          throw new Error('服务返回了无法解析的响应');
+        }
+        if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+        const items = Array.isArray(data.items) ? data.items : [];
+        watchNoteItems = {};
+        items.forEach((note) => { watchNoteItems[note.id] = note; });
+        $('watchNoteList').innerHTML = items.length
+          ? items.map((note) => '<div class="watch-note-item" data-note-id="' + note.id + '">' +
+              '<div class="watch-note-item-head">' +
+                '<span class="watch-note-item-title">' + escapeHtml(note.title || '未命名笔记') + '</span>' +
+                '<span class="watch-note-actions">' +
+                  '<button type="button" class="ghost watch-note-action" data-edit-note="' + note.id + '">编辑</button>' +
+                  '<button type="button" class="ghost watch-note-action" data-delete-note="' + note.id + '">删除</button>' +
+                '</span>' +
+              '</div>' +
+              '<div class="watch-note-item-time">' + escapeHtml(fmtNoteTime(note.updated_at)) + '</div>' +
+              '<div class="watch-note-item-body">' + noteContentToHtml(note.content) + '</div>' +
+            '</div>').join('')
+          : '<div class="watch-note-empty">还没有笔记，在下方添加第一条</div>';
+      } catch (error) {
+        $('watchNoteList').innerHTML = '<div class="watch-note-empty">笔记加载失败：' +
+          escapeHtml(error.message) + '</div>';
+      }
+    }
+
+    function openWatchNoteModal(symbol, name) {
+      watchNoteSymbol = symbol;
+      $('watchNoteTitle').textContent = (name || symbol) + '（' + symbol + '）的笔记';
+      $('watchNoteInputTitle').value = '';
+      $('watchNoteInputContent').value = '';
+      setWatchNoteStatus('', '');
+      $('watchNoteModal').classList.remove('hidden');
+      loadWatchNotes();
+      setTimeout(() => $('watchNoteInputContent').focus(), 0);
+    }
+
+    function closeWatchNoteModal() {
+      $('watchNoteModal').classList.add('hidden');
+      watchNoteSymbol = '';
+    }
+
+    async function addWatchNote() {
+      if (!watchNoteSymbol) return;
+      const content = $('watchNoteInputContent').value.trim();
+      if (!content) {
+        setWatchNoteStatus('请输入笔记内容', 'error');
+        return;
+      }
+      const button = $('watchNoteAdd');
+      button.disabled = true;
+      setWatchNoteStatus('正在保存…', 'loading');
+      try {
+        const title = $('watchNoteInputTitle').value.trim() || (watchNoteSymbol + ' 笔记');
+        const response = await fetch('/api/notes/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, content, symbol: watchNoteSymbol }),
+        });
+        let note;
+        try { note = await response.json(); } catch (error) { note = null; }
+        if (!response.ok) throw new Error((note && note.error) || ('HTTP ' + response.status));
+        $('watchNoteInputTitle').value = '';
+        $('watchNoteInputContent').value = '';
+        await loadWatchNotes();
+        setWatchNoteStatus('已添加笔记', 'ok');
+      } catch (error) {
+        setWatchNoteStatus('添加失败：' + error.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    function startWatchNoteEdit(id) {
+      const note = watchNoteItems[id];
+      if (!note) return;
+      const item = $('watchNoteList').querySelector('.watch-note-item[data-note-id="' + id + '"]');
+      if (!item) return;
+      item.innerHTML =
+        '<input class="watch-note-edit-title" maxlength="120" value="' +
+          escapeHtml(note.title || '') + '">' +
+        '<textarea class="watch-note-edit-content">' +
+          escapeHtml(noteContentToText(note.content)) + '</textarea>' +
+        '<div class="watch-note-edit-actions">' +
+          '<button type="button" class="ghost" data-cancel-note="' + id + '">取消</button>' +
+          '<button type="button" data-save-note="' + id + '">保存</button>' +
+        '</div>';
+      item.querySelector('.watch-note-edit-content').focus();
+    }
+
+    async function saveWatchNote(id, item) {
+      const title = item.querySelector('.watch-note-edit-title').value.trim();
+      const content = item.querySelector('.watch-note-edit-content').value.trim();
+      if (!content) {
+        setWatchNoteStatus('笔记内容不能为空', 'error');
+        return;
+      }
+      const button = item.querySelector('button[data-save-note]');
+      button.disabled = true;
+      setWatchNoteStatus('正在保存…', 'loading');
+      try {
+        const response = await fetch('/api/notes/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: Number(id), title, content }),
+        });
+        let note;
+        try { note = await response.json(); } catch (error) { note = null; }
+        if (!response.ok) throw new Error((note && note.error) || ('HTTP ' + response.status));
+        await loadWatchNotes();
+        setWatchNoteStatus('已保存笔记', 'ok');
+      } catch (error) {
+        setWatchNoteStatus('保存失败：' + error.message, 'error');
+        button.disabled = false;
+      }
+    }
+
+    async function deleteWatchNote(id) {
+      if (!window.confirm('确定删除这条笔记吗？')) return;
+      try {
+        const response = await fetch('/api/notes/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: Number(id) }),
+        });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        await loadWatchNotes();
+        setWatchNoteStatus('已删除笔记', 'ok');
+      } catch (error) {
+        setWatchNoteStatus('删除失败：' + error.message, 'error');
       }
     }
 
@@ -2316,10 +2731,13 @@
       list.innerHTML = items.map((note) => {
         const preview = notePreviewText(note.content);
         const pinned = !!note.pinned;
+        const symbolTag = note.symbol
+          ? ' <span class="tag">' + escapeHtml(note.symbol) + '</span>'
+          : '';
         return '<div class="note-item-wrap">' +
           '<button type="button" class="note-item' + (pinned ? ' pinned' : '') +
             (note.id === notesState.currentId ? ' active' : '') + '" data-note-id="' + note.id + '">' +
-            '<span class="note-item-title">' + escapeHtml(note.title || '未命名笔记') + '</span>' +
+            '<span class="note-item-title">' + escapeHtml(note.title || '未命名笔记') + symbolTag + '</span>' +
             '<span class="note-item-preview">' + escapeHtml(preview) + '</span>' +
             '<span class="note-item-time">' + escapeHtml(fmtNoteTime(note.updated_at)) + '</span>' +
           '</button>' +
@@ -2337,7 +2755,8 @@
       $('noteView').classList.remove('hidden');
       $('noteViewTitle').textContent = note.title || '未命名笔记';
       $('noteViewMeta').textContent =
-        '创建于 ' + fmtNoteTime(note.created_at) + ' · 更新于 ' + fmtNoteTime(note.updated_at);
+        '创建于 ' + fmtNoteTime(note.created_at) + ' · 更新于 ' + fmtNoteTime(note.updated_at) +
+        (note.symbol ? ' · 关联 ' + note.symbol : '');
       $('noteViewContent').innerHTML = noteContentToHtml(note.content);
     }
 
@@ -3106,6 +3525,10 @@
       if (Number.isInteger(id)) selectNote(id);
     });
     document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('watchNoteModal').classList.contains('hidden')) {
+        closeWatchNoteModal();
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
       if (currentPage !== 'notes' || notesState.currentId == null ||
         $('noteForm').classList.contains('hidden')) return;
@@ -3256,6 +3679,30 @@
       });
     });
     $('watchBatchRemove').addEventListener('click', batchRemoveWatch);
+    $('watchNoteClose').addEventListener('click', closeWatchNoteModal);
+    $('watchNoteModal').addEventListener('click', (event) => {
+      if (event.target === $('watchNoteModal')) closeWatchNoteModal();
+    });
+    $('watchNoteAdd').addEventListener('click', addWatchNote);
+    $('watchNoteList').addEventListener('click', (event) => {
+      const editButton = event.target.closest('button[data-edit-note]');
+      if (editButton) {
+        startWatchNoteEdit(editButton.dataset.editNote);
+        return;
+      }
+      const cancelButton = event.target.closest('button[data-cancel-note]');
+      if (cancelButton) {
+        loadWatchNotes();
+        return;
+      }
+      const saveButton = event.target.closest('button[data-save-note]');
+      if (saveButton) {
+        saveWatchNote(saveButton.dataset.saveNote, saveButton.closest('.watch-note-item'));
+        return;
+      }
+      const deleteButton = event.target.closest('button[data-delete-note]');
+      if (deleteButton) deleteWatchNote(deleteButton.dataset.deleteNote);
+    });
     $('watchBody').addEventListener('click', (event) => {
       const pinButton = event.target.closest('button[data-pin]');
       if (pinButton) {
@@ -3265,6 +3712,11 @@
       const removeButton = event.target.closest('button[data-remove]');
       if (removeButton) {
         removeWatch(removeButton.dataset.remove);
+        return;
+      }
+      const noteButton = event.target.closest('button[data-note-symbol]');
+      if (noteButton) {
+        openWatchNoteModal(noteButton.dataset.noteSymbol, noteButton.dataset.noteName);
         return;
       }
       if (event.target.closest('input.watch-select')) return;
