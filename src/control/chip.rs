@@ -13,6 +13,9 @@ pub struct ChipFrame {
     pub cost_low: f64,
     pub cost_high: f64,
     pub current_price: f64,
+    pub avg_price: f64,
+    pub support: Option<f64>,
+    pub resistance: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -21,7 +24,72 @@ pub struct ChipDistribution {
     pub frames: Vec<ChipFrame>,
 }
 
-fn frame_metrics(chips: &[f64], prices: &[f64], current_price: f64) -> ChipFrame {
+fn support_resistance(
+    chips: &[f64],
+    prices: &[f64],
+    current_price: f64,
+) -> (Option<f64>, Option<f64>) {
+    let n = chips.len();
+    if n == 0 || prices.len() != n {
+        return (None, None);
+    }
+    let step = if n > 1 {
+        (prices[n - 1] - prices[0]) / (n - 1) as f64
+    } else {
+        0.0
+    };
+    let margin = (step * 2.0).max(current_price * 0.005);
+
+    let half_window = 3usize;
+    let mut smoothed = Vec::with_capacity(n);
+    for index in 0..n {
+        let start = index.saturating_sub(half_window);
+        let end = (index + half_window + 1).min(n);
+        let sum: f64 = chips[start..end].iter().sum();
+        smoothed.push(sum / (end - start) as f64);
+    }
+
+    let mut support_index = None;
+    let mut resistance_index = None;
+    for index in 0..n {
+        if smoothed[index] <= 0.0 {
+            continue;
+        }
+        let price = prices[index];
+        if price <= current_price - margin {
+            if support_index.map_or(true, |best| smoothed[index] > smoothed[best]) {
+                support_index = Some(index);
+            }
+        } else if price >= current_price + margin {
+            if resistance_index.map_or(true, |best| smoothed[index] > smoothed[best]) {
+                resistance_index = Some(index);
+            }
+        }
+    }
+    (
+        support_index.map(|index| prices[index]),
+        resistance_index.map(|index| prices[index]),
+    )
+}
+
+fn bar_avg_price(bar: &KlineBar) -> f64 {
+    let typical = (bar.open + bar.close + bar.high + bar.low) / 4.0;
+    if bar.amount.is_finite() && bar.amount > 0.0 && bar.volume.is_finite() && bar.volume > 0.0 {
+        let raw = bar.amount / bar.volume;
+        for candidate in [raw, raw / 100.0] {
+            if candidate.is_finite() && candidate >= bar.low && candidate <= bar.high {
+                return candidate;
+            }
+        }
+    }
+    if typical.is_finite() {
+        typical.clamp(bar.low, bar.high)
+    } else {
+        bar.close
+    }
+}
+
+fn frame_metrics(chips: &[f64], prices: &[f64], current_price: f64, avg_price: f64) -> ChipFrame {
     let total: f64 = chips.iter().sum();
     if !total.is_finite() || total <= 0.0 {
         return ChipFrame {
@@ -31,6 +99,9 @@ fn frame_metrics(chips: &[f64], prices: &[f64], current_price: f64) -> ChipFrame
             cost_low: current_price,
             cost_high: current_price,
             current_price,
+            avg_price,
+            support: None,
+            resistance: None,
         };
     }
     let mut profit_volume = 0.0;
@@ -56,6 +127,7 @@ fn frame_metrics(chips: &[f64], prices: &[f64], current_price: f64) -> ChipFrame
             high_found = true;
         }
     }
+    let (support, resistance) = support_resistance(chips, prices, current_price);
     ChipFrame {
         chips: chips.to_vec(),
         profit_ratio: (profit_volume / total).clamp(0.0, 1.0),
@@ -63,6 +135,9 @@ fn frame_metrics(chips: &[f64], prices: &[f64], current_price: f64) -> ChipFrame
         cost_low,
         cost_high,
         current_price,
+        avg_price,
+        support,
+        resistance,
     }
 }
 
@@ -159,7 +234,12 @@ pub fn chip_distribution(bars: &[KlineBar], bins: usize) -> Option<ChipDistribut
                 }
             }
         }
-        frames.push(frame_metrics(&chips, &prices, bar.close));
+        frames.push(frame_metrics(
+            &chips,
+            &prices,
+            bar.close,
+            bar_avg_price(bar),
+        ));
     }
 
     if frames.is_empty() {
@@ -241,5 +321,48 @@ mod tests {
         let last = chip.frames.last().unwrap();
         assert!(last.current_price < 15.0);
         assert!(last.profit_ratio < 0.5);
+    }
+
+    #[test]
+    fn support_resistance_find_dominant_peaks() {
+        let prices: Vec<f64> = (0..40).map(|index| 10.0 + index as f64).collect();
+        let mut chips = vec![0.0_f64; prices.len()];
+        chips[5] = 100.0;
+        chips[30] = 80.0;
+        let (support, resistance) = support_resistance(&chips, &prices, 25.0);
+        let support = support.unwrap();
+        let resistance = resistance.unwrap();
+        assert!((12.0..=15.0).contains(&support));
+        assert!((37.0..=40.0).contains(&resistance));
+        assert!(support < 25.0 && resistance > 25.0);
+    }
+
+    #[test]
+    fn bar_avg_price_handles_volume_units_and_fallback() {
+        let mut bar = KlineBar {
+            time_ms: 0,
+            label: String::new(),
+            open: 10.0,
+            high: 10.1,
+            low: 9.9,
+            close: 10.0,
+            volume: 100.0,
+            amount: 100_000.0,
+        };
+        assert!((bar_avg_price(&bar) - 10.0).abs() < 1e-9);
+        bar.amount = 1_000.0;
+        assert!((bar_avg_price(&bar) - 10.0).abs() < 1e-9);
+        bar.amount = 0.0;
+        assert!((bar_avg_price(&bar) - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn support_resistance_absent_when_no_chips_on_side() {
+        let prices: Vec<f64> = (0..40).map(|index| 10.0 + index as f64).collect();
+        let mut chips = vec![0.0_f64; prices.len()];
+        chips[30] = 80.0;
+        let (support, resistance) = support_resistance(&chips, &prices, 25.0);
+        assert_eq!(support, None);
+        assert!(resistance.is_some());
     }
 }

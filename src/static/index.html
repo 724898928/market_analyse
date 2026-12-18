@@ -133,8 +133,18 @@
     }
     .chart-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
     .chart-head h2 span { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .chart-head-toggle {
+      flex: 0 0 auto; padding: 3px 10px; font-size: 11px;
+      color: var(--muted); background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+    }
+    .chart-head-toggle:hover { color: var(--text); background: rgba(255, 255, 255, 0.09); }
     .hint { color: var(--muted); font-size: 12px; }
     .chart { width: 100%; height: 440px; }
+    .kline-layout { display: flex; align-items: stretch; width: 100%; }
+    #klineChart { flex: 1 1 auto; min-width: 0; }
+    #chipChart { flex: 0 0 240px; width: 240px; }
+    .kline-layout.no-chip #chipChart { display: none; }
     #d1Chart, #d2Chart { height: 300px; }
     #compareChart { height: 360px; }
     .big-rate {
@@ -152,6 +162,22 @@
     .chip-summary b { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
     .chip-summary b.profit { color: var(--up); }
     .chip-summary b.loss { color: var(--down); }
+    .chip-levels { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+    .chip-level {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 9px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+      font-size: 11px; cursor: pointer; user-select: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .chip-level:hover { background: rgba(255, 255, 255, 0.09); }
+    .chip-level.off { opacity: 0.35; }
+    .chip-level .swatch { width: 14px; height: 0; border-top: 2px dashed currentColor; }
+    .chip-level.solid .swatch { border-top-style: solid; }
+    .chip-level.dotted .swatch { border-top-style: dotted; }
+    .chip-level b { color: var(--text); font-size: 12px; }
+    .chip-level .delta { opacity: 0.75; margin-left: 2px; }
     .quote { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; }
     .quote-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
     .tag {
@@ -620,6 +646,7 @@
     @media (max-width: 720px) {
       #symbol { width: 100%; }
       .chart { height: 340px; }
+      #chipChart { flex-basis: 150px; width: 150px; }
       #d1Chart, #d2Chart { height: 280px; }
       .quote-price { font-size: 24px; }
       .leaders-actions { width: 100%; justify-content: space-between; }
@@ -836,19 +863,16 @@
     <section class="panel">
       <div id="status" class="status">准备加载行情数据…</div>
       <div class="chart-head">
-        <h2>K线</h2>
-        <span class="hint">红涨绿跌 · MA5 / MA10 / MA20 分别为 5 / 10 / 20 根K线收盘价的简单移动平均线（橙 / 紫 / 蓝）· 同色虚线为均线预测（含未来3根）· 含成交量</span>
-      </div>
-      <div id="klineChart" class="chart"></div>
-    </section>
-
-    <section class="panel" id="chipPanel">
-      <div class="chart-head">
-        <h2>筹码分布</h2>
-        <span class="hint">横轴为筹码量、纵轴为成本价位 · 红色为获利筹码（成本低于现价），绿色为套牢筹码 · 鼠标在K线上移动即显示对应时点的筹码分布，移出后回到可见区间末端 · 虚线标注现价与平均成本</span>
+        <h2>K线 · 筹码分布</h2>
+        <span class="hint">红涨绿跌 · MA5 / MA10 / MA20 为收盘价简单移动平均线（橙 / 紫 / 蓝），同色虚线为均线预测 · 右侧横向柱线为筹码分布，与K线共用价格纵轴，红色为获利筹码、绿色为套牢筹码 · 鼠标在K线上移动即显示对应时点的筹码分布 · 下方彩色标签列出关键价位及相对现价的偏离，点击可显示/隐藏参考线</span>
+        <button id="volumeToggle" class="chart-head-toggle" type="button">隐藏成交量</button>
       </div>
       <div class="chip-summary" id="chipSummary"></div>
-      <div id="chipChart" class="chart"></div>
+      <div class="chip-levels" id="chipLevels"></div>
+      <div class="kline-layout">
+        <div id="klineChart" class="chart"></div>
+        <div id="chipChart" class="chart"></div>
+      </div>
     </section>
 
     <section class="panel">
@@ -1086,6 +1110,10 @@
     let chipZoomBound = false;
     let chipPointerBound = false;
     let chipShownIndex = -1;
+    let chipLevelsBound = false;
+    let volumeCollapsed = false;
+    let klineRenderArgs = null;
+    const chipLineVisible = { price: true, avgPrice: true, cost: true, support: true, resistance: true };
     const leadersState = {
       page: 1,
       pageSize: 10,
@@ -1117,6 +1145,7 @@
         chip: echarts.init($('chipChart')),
       };
       echarts.connect([charts.kline, charts.d1, charts.d2, charts.compare, charts.history]);
+      $('volumeToggle').addEventListener('click', toggleVolume);
       window.addEventListener('resize', () => {
         Object.values(charts).forEach((chart) => chart.resize());
       });
@@ -1661,6 +1690,13 @@
 
     function renderKline(data, dates, closes, ohlc, volumes, start, end) {
       const n = data.bars.length;
+      klineRenderArgs = { data, dates, closes, ohlc, volumes, start, end };
+      const chipPrices = data.chip && data.chip.prices;
+      const chipStep = chipPrices && chipPrices.length > 1
+        ? (chipPrices[chipPrices.length - 1] - chipPrices[0]) / (chipPrices.length - 1)
+        : null;
+      const priceMin = chipStep != null ? chipPrices[0] - chipStep / 2 : null;
+      const priceMax = chipStep != null ? chipPrices[chipPrices.length - 1] + chipStep / 2 : null;
       const futureLabels = futureDates(data, 3);
       const chartDates = dates.concat(futureLabels);
       const results = {};
@@ -1725,10 +1761,12 @@
         },
         tooltip,
         axisPointer: { link: [{ xAxisIndex: 'all' }] },
-        grid: [
-          { left: 64, right: 24, top: 36, height: '56%' },
-          { left: 64, right: 24, top: '74%', height: '14%' },
-        ],
+        grid: volumeCollapsed
+          ? [{ left: 64, right: 0, top: 36, bottom: 52 }]
+          : [
+              { left: 64, right: 0, top: 36, height: '56%' },
+              { left: 64, right: 0, top: '74%', height: '14%' },
+            ],
         xAxis: [
           {
             type: 'category',
@@ -1740,7 +1778,7 @@
             axisLabel: { show: false },
             splitLine: { show: false },
           },
-          {
+          ...(volumeCollapsed ? [] : [{
             type: 'category',
             data: chartDates,
             boundaryGap: true,
@@ -1749,27 +1787,28 @@
             axisTick: { show: false },
             axisLabel: { color: '#9ca3af', fontSize: 11 },
             splitLine: { show: false },
-          },
+          }]),
         ],
         yAxis: [
           {
             scale: true,
             gridIndex: 0,
+            ...(priceMin != null ? { min: priceMin, max: priceMax } : {}),
             axisLabel: { color: '#9ca3af', fontSize: 11 },
             splitLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.06)' } },
           },
-          {
+          ...(volumeCollapsed ? [] : [{
             scale: true,
             gridIndex: 1,
             axisLabel: { color: '#9ca3af', fontSize: 10, formatter: fmtCompact },
             splitLine: { show: false },
-          },
+          }]),
         ],
         dataZoom: [
-          { type: 'inside', xAxisIndex: [0, 1], start, end },
+          { type: 'inside', xAxisIndex: volumeCollapsed ? [0] : [0, 1], start, end },
           {
             type: 'slider',
-            xAxisIndex: [0, 1],
+            xAxisIndex: volumeCollapsed ? [0] : [0, 1],
             start,
             end,
             height: 16,
@@ -1820,16 +1859,32 @@
             smooth: true,
             lineStyle: { width: 1, color: '#38bdf8' },
           },
-          {
+          ...(volumeCollapsed ? [] : [{
             name: '成交量',
             type: 'bar',
             xAxisIndex: 1,
             yAxisIndex: 1,
             data: volumes,
             barWidth: '60%',
-          },
+          }]),
         ].concat(predictedSeries, [futureSeries]),
       }, true);
+    }
+
+    function toggleVolume() {
+      volumeCollapsed = !volumeCollapsed;
+      $('volumeToggle').textContent = volumeCollapsed ? '显示成交量' : '隐藏成交量';
+      const option = charts.kline.getOption();
+      const zoom = option.dataZoom && option.dataZoom[0];
+      const args = klineRenderArgs;
+      if (args) {
+        renderKline(
+          args.data, args.dates, args.closes, args.ohlc, args.volumes,
+          zoom && isFinite(zoom.start) ? zoom.start : args.start,
+          zoom && isFinite(zoom.end) ? zoom.end : args.end
+        );
+      }
+      if (chipState && chipShownIndex >= 0) drawChipFrame(chipShownIndex, true);
     }
 
     function chipIndexFromZoom(end, count) {
@@ -1872,11 +1927,11 @@
       updateChipFrame();
     }
 
-    function drawChipFrame(index) {
+    function drawChipFrame(index, force) {
       if (!chipState) return;
       const { frames, prices, dates } = chipState;
       const frame = frames[index];
-      if (!frame || index === chipShownIndex) return;
+      if (!frame || (index === chipShownIndex && !force)) return;
       chipShownIndex = index;
       const total = frame.chips.reduce((sum, value) => sum + value, 0);
       const nearestIndex = (target) => prices.reduce(
@@ -1885,18 +1940,22 @@
       );
       const priceIndex = nearestIndex(frame.current_price);
       const costIndex = nearestIndex(frame.avg_cost);
+      const avgPriceIndex = nearestIndex(frame.avg_price);
+      const supportIndex = frame.support == null ? -1 : nearestIndex(frame.support);
+      const resistanceIndex = frame.resistance == null ? -1 : nearestIndex(frame.resistance);
       const lossRatio = ((1 - frame.profit_ratio) * 100).toFixed(1);
       $('chipSummary').innerHTML =
         '<span>日期 <b>' + (dates[index] || '') + '</b></span>' +
-        '<span>现价 <b>' + fmtPrice(frame.current_price) + '</b></span>' +
         '<span>获利比例 <b class="profit">' + (frame.profit_ratio * 100).toFixed(1) + '%</b></span>' +
         '<span>套牢比例 <b class="loss">' + lossRatio + '%</b></span>' +
-        '<span>平均成本 <b>' + fmtPrice(frame.avg_cost) + '</b></span>' +
         '<span>90% 成本区间 <b>' + fmtPrice(frame.cost_low) + ' ~ ' + fmtPrice(frame.cost_high) + '</b></span>';
+      renderChipLevels(frame);
       charts.chip.setOption({
         animation: false,
         backgroundColor: 'transparent',
-        grid: { left: 64, right: 24, top: 18, bottom: 40 },
+        grid: volumeCollapsed
+          ? { left: 8, right: 24, top: 36, bottom: 52 }
+          : { left: 8, right: 24, top: 36, height: '56%' },
         tooltip: {
           trigger: 'axis',
           axisPointer: { type: 'shadow' },
@@ -1928,13 +1987,7 @@
         yAxis: {
           type: 'category',
           data: prices,
-          axisLabel: {
-            color: '#9ca3af', fontSize: 10,
-            interval: Math.max(0, Math.floor(prices.length / 12)),
-          },
-          axisLine: { lineStyle: { color: '#374151' } },
-          axisTick: { show: false },
-          splitLine: { show: false },
+          show: false,
         },
         series: [{
           name: '筹码',
@@ -1952,34 +2005,82 @@
             silent: true,
             symbol: 'none',
             animation: false,
+            labelLayout: { hideOverlap: true },
             data: [
-              {
-                yAxis: prices[priceIndex],
-                lineStyle: { color: '#facc15', width: 1.2, type: 'dashed' },
-                label: { formatter: '现价', position: 'end', color: '#facc15', fontSize: 10 },
+              chipLineVisible.price && {
+                yAxis: priceIndex,
+                lineStyle: { color: '#facc15', width: 1.8, type: 'solid' },
+                label: { formatter: '现价', position: 'end', color: '#facc15', fontSize: 10, backgroundColor: 'rgba(17, 24, 39, 0.85)', padding: [2, 4], borderRadius: 3 },
               },
-              {
-                yAxis: prices[costIndex],
-                lineStyle: { color: '#a78bfa', width: 1.2, type: 'dashed' },
-                label: { formatter: '均成本', position: 'end', color: '#a78bfa', fontSize: 10 },
+              chipLineVisible.avgPrice && {
+                yAxis: avgPriceIndex,
+                lineStyle: { color: '#60a5fa', width: 1.4, type: 'dashed' },
+                label: { formatter: '均价', position: 'start', color: '#60a5fa', fontSize: 10, backgroundColor: 'rgba(17, 24, 39, 0.85)', padding: [2, 4], borderRadius: 3 },
               },
-            ],
+              chipLineVisible.cost && {
+                yAxis: costIndex,
+                lineStyle: { color: '#a78bfa', width: 1.4, type: 'dotted' },
+                label: { formatter: '均成本', position: 'end', color: '#a78bfa', fontSize: 10, backgroundColor: 'rgba(17, 24, 39, 0.85)', padding: [2, 4], borderRadius: 3 },
+              },
+              supportIndex >= 0 && chipLineVisible.support && {
+                yAxis: supportIndex,
+                lineStyle: { color: '#22d3ee', width: 1.8, type: 'solid' },
+                label: { formatter: '支撑', position: 'start', color: '#22d3ee', fontSize: 10, backgroundColor: 'rgba(17, 24, 39, 0.85)', padding: [2, 4], borderRadius: 3 },
+              },
+              resistanceIndex >= 0 && chipLineVisible.resistance && {
+                yAxis: resistanceIndex,
+                lineStyle: { color: '#fb923c', width: 1.8, type: 'solid' },
+                label: { formatter: '压力', position: 'end', color: '#fb923c', fontSize: 10, backgroundColor: 'rgba(17, 24, 39, 0.85)', padding: [2, 4], borderRadius: 3 },
+              },
+            ].filter(Boolean),
           },
         }],
       }, true);
     }
 
+    function renderChipLevels(frame) {
+      const current = frame.current_price;
+      const items = [
+        { key: 'price', name: '现价', color: '#facc15', value: current, style: 'solid' },
+        { key: 'avgPrice', name: '均价', color: '#60a5fa', value: frame.avg_price, style: 'dashed' },
+        { key: 'cost', name: '均成本', color: '#a78bfa', value: frame.avg_cost, style: 'dotted' },
+        { key: 'support', name: '支撑', color: '#22d3ee', value: frame.support, style: 'solid' },
+        { key: 'resistance', name: '压力', color: '#fb923c', value: frame.resistance, style: 'solid' },
+      ];
+      $('chipLevels').innerHTML = items.map((item) => {
+        const valid = item.value != null && isFinite(item.value);
+        const visible = chipLineVisible[item.key];
+        let detail = '<b>-</b>';
+        if (valid) {
+          const delta = item.key === 'price' || current <= 0
+            ? ''
+            : (() => {
+              const pct = (item.value / current - 1) * 100;
+              return '<span class="delta">' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%</span>';
+            })();
+          detail = '<b>' + fmtPrice(item.value) + '</b>' + delta;
+        }
+        return '<span class="chip-level ' + item.style + (visible ? '' : ' off') +
+          '" style="color:' + item.color + '" data-key="' + item.key +
+          '" title="点击' + (visible ? '隐藏' : '显示') + item.name + '线">' +
+          '<i class="swatch"></i>' + item.name + ' ' + detail + '</span>';
+      }).join('');
+    }
+
     function renderChip(data, dates, start, end) {
-      const panel = $('chipPanel');
       const chip = data.chip;
       if (!chip || !chip.frames || chip.frames.length === 0 ||
           !chip.prices || chip.prices.length === 0) {
-        panel.classList.add('hidden');
+        $('klineChart').parentElement.classList.add('no-chip');
+        $('chipSummary').classList.add('hidden');
+        $('chipLevels').classList.add('hidden');
         chipState = null;
         chipShownIndex = -1;
         return;
       }
-      panel.classList.remove('hidden');
+      $('klineChart').parentElement.classList.remove('no-chip');
+      $('chipSummary').classList.remove('hidden');
+      $('chipLevels').classList.remove('hidden');
       chipState = {
         frames: chip.frames,
         prices: chip.prices.map((price) => Number(price.toFixed(3))),
@@ -1994,6 +2095,16 @@
         charts.kline.on('updateAxisPointer', onChipPointer);
         charts.kline.on('globalout', onChipPointerOut);
         chipPointerBound = true;
+      }
+      if (!chipLevelsBound) {
+        $('chipLevels').addEventListener('click', (event) => {
+          const item = event.target.closest('.chip-level');
+          if (!item || !(item.dataset.key in chipLineVisible)) return;
+          const key = item.dataset.key;
+          chipLineVisible[key] = !chipLineVisible[key];
+          drawChipFrame(chipShownIndex, true);
+        });
+        chipLevelsBound = true;
       }
       drawChipFrame(chipIndexFromZoom(end, chip.frames.length));
     }
