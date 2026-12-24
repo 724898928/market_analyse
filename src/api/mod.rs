@@ -5,12 +5,20 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::json;
 
+mod alerts;
 mod dto;
+mod holders;
 mod market;
 mod notes;
 mod prediction;
 mod task;
 
+pub use alerts::{AlertHub, poll_all};
+use alerts::{
+    api_alerts, api_alerts_clear, api_alerts_read, api_alerts_stream, api_monitor,
+    api_monitor_add, api_monitor_check, api_monitor_remove,
+};
+use holders::api_holders;
 use market::{api_kline, api_leaders, api_quote};
 use notes::{
     api_note_add, api_note_pin, api_note_pin_limit, api_note_remove, api_note_update, api_notes,
@@ -25,6 +33,8 @@ use task::api_task;
 #[derive(Clone)]
 pub struct AppState {
     pub http: reqwest::Client,
+    pub alerts: AlertHub,
+    pub poll_secs: u64,
 }
 
 pub(crate) enum ApiError {
@@ -49,6 +59,15 @@ pub fn router() -> Router<AppState> {
         .route("/assets/echarts.min.js", get(echarts_js))
         .route("/api/kline", get(api_kline))
         .route("/api/quote", get(api_quote))
+        .route("/api/holders", get(api_holders))
+        .route("/api/alerts", get(api_alerts))
+        .route("/api/alerts/read", post(api_alerts_read))
+        .route("/api/alerts/clear", post(api_alerts_clear))
+        .route("/api/alerts/stream", get(api_alerts_stream))
+        .route("/api/monitor", get(api_monitor))
+        .route("/api/monitor/add", post(api_monitor_add))
+        .route("/api/monitor/remove", post(api_monitor_remove))
+        .route("/api/monitor/check", post(api_monitor_check))
         .route("/api/leaders", get(api_leaders))
         .route("/api/predictions", get(api_predictions))
         .route("/api/watchlist", get(api_watchlist))

@@ -155,7 +155,7 @@ async fn fetch_eastmoney_quote(http: &reqwest::Client, secid: &str) -> Result<Qu
     })
 }
 
-fn decode_eastmoney_text(bytes: &[u8]) -> String {
+pub(crate) fn decode_eastmoney_text(bytes: &[u8]) -> String {
     let utf8 = std::str::from_utf8(bytes)
         .ok()
         .map(|text| text.trim_start_matches('\u{feff}').to_string());

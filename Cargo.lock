@@ -730,6 +730,7 @@ dependencies = [
  "chrono-tz",
  "encoding_rs",
  "flate2",
+ "futures-core",
  "reqwest",
  "rusqlite",
  "serde",

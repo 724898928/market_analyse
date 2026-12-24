@@ -61,7 +61,34 @@ pub fn open_db() -> Result<Connection, String> {
               pinned INTEGER NOT NULL DEFAULT 0,
               pin_order INTEGER NOT NULL DEFAULT 0,
               symbol TEXT NOT NULL DEFAULT ''
-          );",
+          );
+          CREATE TABLE IF NOT EXISTS holder_cache (
+              symbol TEXT PRIMARY KEY,
+              payload TEXT NOT NULL,
+              fetched_at TEXT NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS holder_monitor (
+              symbol TEXT PRIMARY KEY,
+              name TEXT NOT NULL DEFAULT '',
+              enabled INTEGER NOT NULL DEFAULT 1,
+              baseline TEXT,
+              last_checked_at TEXT,
+              last_alert_at TEXT
+          );
+          CREATE TABLE IF NOT EXISTS holder_alerts (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              symbol TEXT NOT NULL,
+              name TEXT NOT NULL DEFAULT '',
+              kind TEXT NOT NULL,
+              title TEXT NOT NULL,
+              detail TEXT NOT NULL,
+              before_value TEXT,
+              after_value TEXT,
+              read INTEGER NOT NULL DEFAULT 0,
+              created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_holder_alerts_created
+              ON holder_alerts(created_at DESC, id DESC);",
     )
     .map_err(|error| error.to_string())?;
     ensure_watchlist_columns(&conn)?;

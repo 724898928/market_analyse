@@ -37,7 +37,27 @@ async fn main() {
         .build()
         .expect("创建 HTTP 客户端失败");
 
-    let app = api::router().with_state(AppState { http });
+    let alerts = api::AlertHub::default();
+    let poll_secs = std::env::var("HOLDER_POLL_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(120)
+        .clamp(30, 3600);
+
+    let monitor_state = AppState {
+        http: http.clone(),
+        alerts: alerts.clone(),
+        poll_secs,
+    };
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(poll_secs));
+        loop {
+            ticker.tick().await;
+            api::poll_all(&monitor_state.http, &monitor_state.alerts).await;
+        }
+    });
+
+    let app = api::router().with_state(AppState { http, alerts, poll_secs });
 
     let port = std::env::var("PORT")
         .ok()

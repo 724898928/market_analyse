@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::control::chip::ChipDistribution;
-use crate::model::Quote;
+use crate::model::{HolderInfo, Quote};
 
 #[derive(Debug, Deserialize)]
 pub struct KlineQuery {
@@ -23,6 +23,12 @@ pub struct NoteQuery {
 pub struct QuoteQuery {
     pub symbol: Option<String>,
     pub source: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HolderQuery {
+    pub symbol: Option<String>,
+    pub refresh: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +65,12 @@ pub struct WatchPinQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct WatchRefreshQuery {
+    pub refresh: Option<String>,
+    pub symbol: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct PinLimitInput {
     pub pin_limit: Option<usize>,
 }
@@ -82,6 +94,7 @@ pub struct KlineResponse {
     pub deriv: DerivOut,
     pub chip: Option<ChipDistribution>,
     pub quote: Option<Quote>,
+    pub holder: Option<HolderInfo>,
 }
 
 #[derive(Serialize)]

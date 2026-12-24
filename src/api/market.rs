@@ -4,11 +4,12 @@ use axum::extract::{Query, State};
 use super::dto::{
     BarOut, DerivOut, KlineQuery, KlineResponse, LeadersQuery, QuoteQuery, SeriesOut,
 };
+use super::holders::load_holder_info;
 use super::{ApiError, AppState};
 use crate::control::chip::{DEFAULT_BINS, chip_distribution};
 use crate::control::deriv::{derivatives_sparse, moving_average as moving_average_series};
 use crate::market::{fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol};
-use crate::model::{DataSource, KlineBar, Market, Period, Quote};
+use crate::model::{DataSource, HolderInfo, KlineBar, Market, Period, Quote};
 use crate::prediction;
 
 pub async fn api_kline(
@@ -42,16 +43,24 @@ pub async fn api_kline(
 
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let (adjust_applied, adjust_note) = effective_adjust(symbol_info.market, period, adjust);
-    let data = fetch_market_data(
-        &state.http,
-        &symbol_info,
-        period,
-        limit,
-        adjust_applied,
-        source,
-    )
-    .await
-    .map_err(ApiError::Upstream)?;
+    let (data, holder) = tokio::join!(
+        fetch_market_data(
+            &state.http,
+            &symbol_info,
+            period,
+            limit,
+            adjust_applied,
+            source,
+        ),
+        load_holder_info(
+            &state.http,
+            &symbol_info,
+            &symbol,
+            false,
+            std::time::Duration::from_secs(5 * 60),
+        ),
+    );
+    let data = data.map_err(ApiError::Upstream)?;
 
     build_response(
         symbol,
@@ -65,6 +74,7 @@ pub async fn api_kline(
         &mode,
         data.bars,
         data.quote,
+        holder,
     )
     .map(Json)
 }
@@ -128,6 +138,7 @@ fn build_response(
     mode: &str,
     bars: Vec<KlineBar>,
     quote: Option<Quote>,
+    holder: Option<HolderInfo>,
 ) -> Result<KlineResponse, ApiError> {
     if bars.len() < 3 {
         return Err(ApiError::Upstream(
@@ -238,5 +249,6 @@ fn build_response(
         deriv,
         chip,
         quote,
+        holder,
     })
 }

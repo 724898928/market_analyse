@@ -2,3 +2,4 @@
 /.idea
 *.db-wal
 *.db-shm
+/frontend/node_modules

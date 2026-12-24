@@ -3,6 +3,8 @@ use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
 use super::db::open_db;
+use super::holders::list_holder_summaries;
+use crate::model::HolderSummary;
 
 const DEFAULT_PIN_LIMIT: usize = 5;
 const MAX_PIN_LIMIT: usize = 50;
@@ -15,6 +17,7 @@ pub struct WatchItem {
     pub analyzed_at: String,
     pub hits: i64,
     pub pinned: bool,
+    pub holder: Option<HolderSummary>,
 }
 
 #[derive(Serialize)]
@@ -196,7 +199,7 @@ pub fn list_watch() -> Result<WatchList, String> {
              ORDER BY pinned DESC, pin_order ASC, analyzed_at DESC, created_at DESC",
         )
         .map_err(|error| error.to_string())?;
-    let items = statement
+    let mut items = statement
         .query_map([], |row| {
             Ok(WatchItem {
                 symbol: row.get(0)?,
@@ -205,11 +208,18 @@ pub fn list_watch() -> Result<WatchList, String> {
                 analyzed_at: row.get(3)?,
                 hits: row.get(4)?,
                 pinned: row.get::<_, i64>(5)? != 0,
+                holder: None,
             })
         })
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
+    drop(statement);
+
+    let summaries = list_holder_summaries();
+    for item in &mut items {
+        item.holder = summaries.get(&item.symbol).cloned();
+    }
 
     Ok(WatchList {
         items,

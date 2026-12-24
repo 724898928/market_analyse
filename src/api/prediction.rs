@@ -1,11 +1,13 @@
 use axum::Json;
-use axum::extract::Query;
+use axum::extract::{Query, State};
 use serde_json::json;
 
 use super::ApiError;
+use super::AppState;
 use super::dto::{
-    PinLimitInput, PredictionQuery, WatchBatchRemove, WatchPinQuery, WatchQuery,
+    PinLimitInput, PredictionQuery, WatchBatchRemove, WatchPinQuery, WatchQuery, WatchRefreshQuery,
 };
+use super::holders::refresh_watch_holders;
 use crate::market::parse_symbol;
 use crate::prediction;
 
@@ -32,7 +34,22 @@ pub async fn api_predictions(
     .map_err(ApiError::Upstream)
 }
 
-pub async fn api_watchlist() -> Result<Json<prediction::WatchList>, ApiError> {
+pub async fn api_watchlist(
+    State(state): State<AppState>,
+    Query(query): Query<WatchRefreshQuery>,
+) -> Result<Json<prediction::WatchList>, ApiError> {
+    let force = matches!(
+        query.refresh.as_deref(),
+        Some("1" | "true" | "TRUE" | "True")
+    );
+    if force {
+        refresh_watch_holders(&state.http).await;
+    } else {
+        let http = state.http.clone();
+        tokio::spawn(async move {
+            refresh_watch_holders(&http).await;
+        });
+    }
     prediction::list_watch()
         .map(Json)
         .map_err(ApiError::Upstream)
