@@ -750,6 +750,8 @@
       <summary class="leaders-head">
         <h2>股东监控 <span id="alertPollInfo" class="hint"></span></h2>
         <div class="leaders-actions">
+          <label class="pin-limit" title="股东监控轮询间隔（30-3600 秒）">轮询 <input id="alertPollSecs" type="number" min="30" max="3600" step="1" value="120"> 秒</label>
+          <button id="alertPollSave" class="ghost" type="button">保存间隔</button>
           <button id="alertCheckNow" type="button">立即检查</button>
           <button id="alertReadAll" class="ghost" type="button">全部已读</button>
           <button id="alertClear" class="ghost" type="button">清空警报</button>
@@ -949,6 +951,7 @@
         </select>
       </label>
       <button id="load">获取行情</button>
+      <button id="symbolWatchAdd" type="button">加入自选股</button>
       <label class="checkbox"><input type="checkbox" id="auto"> 自动刷新（15秒）</label>
     </section>
 
@@ -1221,6 +1224,7 @@
     let loading = false;
     let autoTimer = null;
     let hasData = false;
+    let lastLoadedSymbol = '';
     let lastZoomKey = '';
     let historySeq = 0;
     let lastZoom = null;
@@ -1365,6 +1369,7 @@
     async function load(symbolOverride) {
       if (!ensureCharts() || loading) return;
       const symbol = String(symbolOverride ?? $('symbol').value).trim();
+      lastLoadedSymbol = symbol;
       if (!symbol) {
         setStatus('请输入股票代码', 'error');
         return;
@@ -2697,7 +2702,7 @@
       badge.textContent = unread > 99 ? '99+' : String(unread);
       badge.classList.toggle('hidden', unread === 0);
       $('alertBody').innerHTML = items.map((item) => {
-        const time = String(item.created_at || '').slice(0, 19).replace('T', ' ');
+        const time = fmtNoteTime(item.created_at, true);
         const name = item.name && item.name !== item.symbol
           ? '<div class="hint">' + escapeHtml(item.name) + '</div>'
           : '';
@@ -2728,8 +2733,32 @@
         const payload = await response.json();
         const count = Array.isArray(payload.items) ? payload.items.length : 0;
         $('alertPollInfo').textContent = '每 ' + payload.poll_secs + ' 秒轮询';
+        const pollInput = $('alertPollSecs');
+        if (pollInput && document.activeElement !== pollInput) {
+          pollInput.value = payload.poll_secs;
+        }
         $('alertSummary').textContent = '正在监控 ' + count + ' 只股票 · 持股变动、新进/退出前十、股东户数变化即时警报';
       } catch (error) {
+      }
+    }
+
+    async function saveAlertPollSecs() {
+      const input = $('alertPollSecs');
+      const secs = Number(input.value);
+      if (!Number.isInteger(secs) || secs < 30 || secs > 3600) {
+        setStatus('轮询间隔需在 30-3600 秒之间', 'error');
+        return;
+      }
+      try {
+        const response = await fetch('/api/monitor/poll?secs=' + encodeURIComponent(String(secs)), { method: 'POST' });
+        let result = {};
+        try { result = await response.json(); } catch (error) {}
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        input.blur();
+        await loadMonitorInfo();
+        setStatus('股东监控轮询间隔已设为每 ' + (result.poll_secs ?? secs) + ' 秒', 'ok');
+      } catch (error) {
+        setStatus('设置轮询间隔失败：' + error.message, 'error');
       }
     }
 
@@ -2867,7 +2896,7 @@
           $('symbol').value = items[0].symbol;
         }
         const rows = items.map((item) => {
-          const time = String(item.analyzed_at || '').slice(0, 16).replace('T', ' ');
+          const time = item.hits > 0 ? fmtNoteTime(item.analyzed_at) : '-';
           const pinned = !!item.pinned;
           const holder = item.holder || {};
           const dealerTitle = holder.dealer_basis ? ' title="' + escapeHtml(holder.dealer_basis) + '"' : '';
@@ -2959,6 +2988,29 @@
         setStatus('已添加自选股 ' + symbol, 'ok');
       } catch (error) {
         setStatus('添加自选股失败：' + error.message, 'error');
+      }
+    }
+
+    async function addCurrentSymbolToWatch() {
+      const symbol = $('symbol').value.trim();
+      if (!symbol) {
+        setStatus('请先输入股票代码', 'error');
+        return;
+      }
+      const name = lastLoadedSymbol === symbol && !$('quotePanel').classList.contains('hidden')
+        ? $('qName').textContent.trim()
+        : '';
+      const params = new URLSearchParams({ symbol, name });
+      try {
+        const response = await fetch('/api/watchlist/add?' + params.toString(), { method: 'POST' });
+        let result;
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        await loadWatchlist();
+        loadMonitorInfo();
+        setStatus('已加入自选股 ' + symbol + (name ? '（' + name + '）' : ''), 'ok');
+      } catch (error) {
+        setStatus('加入自选股失败：' + error.message, 'error');
       }
     }
 
@@ -3288,13 +3340,16 @@
     };
     let noteSavedRange = null;
 
-    function fmtNoteTime(value) {
+    function fmtNoteTime(value, withSeconds = false) {
       if (!value) return '';
       const date = new Date(value);
-      if (Number.isNaN(date.getTime())) return String(value).slice(0, 16).replace('T', ' ');
+      if (Number.isNaN(date.getTime())) {
+        return String(value).slice(0, withSeconds ? 19 : 16).replace('T', ' ');
+      }
       const pad = (part) => String(part).padStart(2, '0');
       return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
-        ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+        ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) +
+        (withSeconds ? ':' + pad(date.getSeconds()) : '');
     }
 
     function currentNote() {
@@ -4416,6 +4471,10 @@
     });
     $('analysisSidebarToggle').addEventListener('click', toggleAnalysisSidebar);
     $('alertCheckNow').addEventListener('click', checkAlertsNow);
+    $('alertPollSave').addEventListener('click', saveAlertPollSecs);
+    $('alertPollSecs').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') saveAlertPollSecs();
+    });
     $('alertReadAll').addEventListener('click', async () => {
       try {
         await fetch('/api/alerts/read', {
@@ -4465,6 +4524,10 @@
     loadMonitorInfo();
     connectAlertStream();
     $('watchAdd').addEventListener('click', addWatch);
+    $('symbolWatchAdd').addEventListener('click', addCurrentSymbolToWatch);
+    $('symbol').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') load();
+    });
     $('watchSymbol').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') addWatch();
     });

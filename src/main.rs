@@ -5,9 +5,12 @@ mod prediction;
 mod control;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderValue, header};
+use tokio::sync::Notify;
 
 use crate::api::AppState;
 
@@ -37,27 +40,44 @@ async fn main() {
         .build()
         .expect("创建 HTTP 客户端失败");
 
+    let _ = crate::prediction::normalize_symbol_keys();
+    let _ = crate::prediction::normalize_watch_pin_orders();
     let alerts = api::AlertHub::default();
-    let poll_secs = std::env::var("HOLDER_POLL_SECS")
+    let env_poll_secs = std::env::var("HOLDER_POLL_SECS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(120)
-        .clamp(30, 3600);
+        .unwrap_or(120);
+    let poll_secs = Arc::new(AtomicU64::new(crate::prediction::alerts::get_poll_secs(env_poll_secs)));
+    let poll_notify = Arc::new(Notify::new());
 
     let monitor_state = AppState {
         http: http.clone(),
         alerts: alerts.clone(),
-        poll_secs,
+        poll_secs: poll_secs.clone(),
+        poll_notify: poll_notify.clone(),
     };
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(poll_secs));
+        api::poll_all(&monitor_state.http, &monitor_state.alerts).await;
         loop {
-            ticker.tick().await;
-            api::poll_all(&monitor_state.http, &monitor_state.alerts).await;
+            let secs = monitor_state
+                .poll_secs
+                .load(Ordering::Relaxed)
+                .max(1);
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(secs)) => {
+                    api::poll_all(&monitor_state.http, &monitor_state.alerts).await;
+                }
+                _ = monitor_state.poll_notify.notified() => {}
+            }
         }
     });
 
-    let app = api::router().with_state(AppState { http, alerts, poll_secs });
+    let app = api::router().with_state(AppState {
+        http,
+        alerts,
+        poll_secs,
+        poll_notify,
+    });
 
     let port = std::env::var("PORT")
         .ok()

@@ -1,9 +1,13 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::json;
+use tokio::sync::Notify;
 
 mod alerts;
 mod dto;
@@ -16,7 +20,7 @@ mod task;
 pub use alerts::{AlertHub, poll_all};
 use alerts::{
     api_alerts, api_alerts_clear, api_alerts_read, api_alerts_stream, api_monitor,
-    api_monitor_add, api_monitor_check, api_monitor_remove,
+    api_monitor_add, api_monitor_check, api_monitor_poll, api_monitor_remove,
 };
 use holders::api_holders;
 use market::{api_kline, api_leaders, api_quote};
@@ -34,7 +38,8 @@ use task::api_task;
 pub struct AppState {
     pub http: reqwest::Client,
     pub alerts: AlertHub,
-    pub poll_secs: u64,
+    pub poll_secs: Arc<AtomicU64>,
+    pub poll_notify: Arc<Notify>,
 }
 
 pub(crate) enum ApiError {
@@ -68,6 +73,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/monitor/add", post(api_monitor_add))
         .route("/api/monitor/remove", post(api_monitor_remove))
         .route("/api/monitor/check", post(api_monitor_check))
+        .route("/api/monitor/poll", post(api_monitor_poll))
         .route("/api/leaders", get(api_leaders))
         .route("/api/predictions", get(api_predictions))
         .route("/api/watchlist", get(api_watchlist))

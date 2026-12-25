@@ -113,9 +113,38 @@ pub async fn api_alerts_stream(State(state): State<AppState>) -> Sse<AlertStream
 pub async fn api_monitor(
     State(state): State<AppState>,
 ) -> Result<Json<prediction::alerts::MonitorState>, ApiError> {
-    prediction::alerts::list_monitors(state.poll_secs)
+    prediction::alerts::list_monitors(state.poll_secs.load(Ordering::Relaxed))
         .map(Json)
         .map_err(ApiError::Upstream)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PollQuery {
+    pub secs: Option<String>,
+}
+
+pub async fn api_monitor_poll(
+    State(state): State<AppState>,
+    Query(query): Query<PollQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let raw = query.secs.unwrap_or_default();
+    let secs = raw
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| ApiError::BadRequest("轮询间隔需为整数秒".to_string()))?;
+    if !(prediction::alerts::POLL_SECS_MIN..=prediction::alerts::POLL_SECS_MAX).contains(&secs) {
+        return Err(ApiError::BadRequest(format!(
+            "轮询间隔需在 {}-{} 秒之间",
+            prediction::alerts::POLL_SECS_MIN,
+            prediction::alerts::POLL_SECS_MAX
+        )));
+    }
+    let saved = prediction::alerts::save_poll_secs(secs).map_err(ApiError::Upstream)?;
+    state.poll_secs.store(saved, Ordering::Relaxed);
+    state.poll_notify.notify_one();
+    Ok(Json(
+        serde_json::json!({ "ok": true, "poll_secs": saved }),
+    ))
 }
 
 pub async fn api_monitor_add(
@@ -156,7 +185,7 @@ pub async fn api_monitor_check(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let symbol = query.symbol.map(|value| value.trim().to_string()).filter(|v| !v.is_empty());
     if let Some(symbol) = symbol {
-        let items = prediction::alerts::list_monitors(state.poll_secs)
+        let items = prediction::alerts::list_monitors(state.poll_secs.load(Ordering::Relaxed))
             .map_err(ApiError::Upstream)?;
         let name = items
             .items
@@ -206,6 +235,9 @@ pub async fn check_symbol(
     name: &str,
     hub: &AlertHub,
 ) -> Result<Vec<AlertItem>, String> {
+    let canonical = crate::market::canonical_symbol(symbol)
+        .unwrap_or_else(|_| symbol.trim().to_string());
+    let symbol = canonical.as_str();
     if !hub.begin_check(symbol) {
         return Ok(Vec::new());
     }
@@ -280,6 +312,16 @@ fn fmt_shares(value: f64) -> String {
     }
 }
 
+fn fmt_signed_shares(value: f64) -> String {
+    if value > 0.0 {
+        format!("+{}", fmt_shares(value))
+    } else if value < 0.0 {
+        format!("-{}", fmt_shares(-value))
+    } else {
+        "0股".to_string()
+    }
+}
+
 fn detect_changes(previous: &Baseline, current: &Baseline) -> Vec<Change> {
     let mut out = Vec::new();
     if previous.report_date != current.report_date
@@ -310,10 +352,10 @@ fn detect_changes(previous: &Baseline, current: &Baseline) -> Vec<Change> {
                         "持股变动".to_string(),
                         format!("{holder} 持股变动"),
                         format!(
-                            "持股由 {} 变为 {}（{:+}，占比 {:+.2}pp）",
+                            "持股由 {} 变为 {}（{}，占比 {:+.2}pp）",
                             fmt_shares(old_shares),
                             fmt_shares(shares),
-                            shares - old_shares,
+                            fmt_signed_shares(shares - old_shares),
                             ratio - old_ratio
                         ),
                         Some(format!("{} / {:.2}%", fmt_shares(old_shares), old_ratio)),
@@ -397,6 +439,11 @@ mod tests {
         assert!(kinds.contains(&"退出前十"));
         assert!(kinds.contains(&"新进前十"));
         assert!(kinds.contains(&"股东户数变动"));
+        let share_change = changes
+            .iter()
+            .find(|item| item.0 == "持股变动")
+            .unwrap();
+        assert!(share_change.2.contains("（+200股，占比 +1.00pp）"));
     }
 
     #[test]

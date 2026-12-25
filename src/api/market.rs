@@ -8,7 +8,9 @@ use super::holders::load_holder_info;
 use super::{ApiError, AppState};
 use crate::control::chip::{DEFAULT_BINS, chip_distribution};
 use crate::control::deriv::{derivatives_sparse, moving_average as moving_average_series};
-use crate::market::{fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol};
+use crate::market::{
+    canonical_symbol, fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol,
+};
 use crate::model::{DataSource, HolderInfo, KlineBar, Market, Period, Quote};
 use crate::prediction;
 
@@ -41,6 +43,7 @@ pub async fn api_kline(
         ));
     }
 
+    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let (adjust_applied, adjust_note) = effective_adjust(symbol_info.market, period, adjust);
     let (data, holder) = tokio::join!(
@@ -106,6 +109,7 @@ pub async fn api_quote(
         return Err(ApiError::BadRequest("请输入股票代码".to_string()));
     }
     let source = DataSource::parse(query.source.as_deref()).map_err(ApiError::BadRequest)?;
+    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     fetch_quote(&state.http, &symbol_info, source)
         .await
@@ -145,6 +149,7 @@ fn build_response(
             "有效K线数量不足，至少需要3根".to_string(),
         ));
     }
+    let _ = prediction::record_analysis(&symbol, &name);
     let (unit, x_axis) = match mode {
         "index" => (
             "根".to_string(),

@@ -10,7 +10,7 @@ mod util;
 
 pub(crate) use holders::fetch_eastmoney_holders;
 pub use leaders::fetch_daily_leaders;
-pub use symbol::parse_symbol;
+pub use symbol::{canonical_symbol, parse_symbol};
 
 use crate::model::{DataSource, MarketData, Period, Quote, SymbolInfo};
 

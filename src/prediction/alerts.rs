@@ -189,13 +189,30 @@ pub fn save_baseline(symbol: &str, baseline: &Baseline) -> Result<(), String> {
     Ok(())
 }
 
+fn normalize_monitor_symbol(symbol: &str) -> String {
+    let trimmed = symbol.trim();
+    crate::market::canonical_symbol(trimmed).unwrap_or_else(|_| trimmed.to_string())
+}
+
 pub fn add_monitor(symbol: &str, name: &str) -> Result<(), String> {
     let conn = open_db()?;
-    let name = if name.trim().is_empty() { symbol } else { name.trim() };
+    let symbol = normalize_monitor_symbol(symbol);
+    let name = if name.trim().is_empty() {
+        symbol.as_str()
+    } else {
+        name.trim()
+    };
+    let symbol = symbol.as_str();
     conn.execute(
         "INSERT INTO holder_monitor (symbol, name, enabled) VALUES (?1, ?2, 1)
-         ON CONFLICT(symbol) DO UPDATE SET name=excluded.name, enabled=1",
-        params![symbol.trim(), name],
+         ON CONFLICT(symbol) DO UPDATE SET
+             name=CASE
+                 WHEN trim(holder_monitor.name)='' OR holder_monitor.name=holder_monitor.symbol
+                 THEN excluded.name
+                 ELSE holder_monitor.name
+             END,
+             enabled=1",
+        params![symbol, name],
     )
     .map_err(|error| error.to_string())?;
     Ok(())
@@ -205,7 +222,7 @@ pub fn remove_monitor(symbol: &str) -> Result<(), String> {
     let conn = open_db()?;
     conn.execute(
         "DELETE FROM holder_monitor WHERE symbol=?1",
-        params![symbol.trim()],
+        params![normalize_monitor_symbol(symbol)],
     )
     .map_err(|error| error.to_string())?;
     Ok(())
@@ -213,13 +230,50 @@ pub fn remove_monitor(symbol: &str) -> Result<(), String> {
 
 pub fn sync_watchlist_monitors() -> Result<(), String> {
     let conn = open_db()?;
-    conn.execute(
-        "INSERT INTO holder_monitor (symbol, name, enabled)
-         SELECT symbol, name, 1 FROM watchlist WHERE true
-         ON CONFLICT(symbol) DO UPDATE SET name=excluded.name",
-        [],
-    )
-    .map_err(|error| error.to_string())?;
+    let items = {
+        let mut statement = conn
+            .prepare("SELECT symbol, name FROM watchlist")
+            .map_err(|error| error.to_string())?;
+        statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?
+    };
+    for (symbol, name) in items {
+        let canonical = normalize_monitor_symbol(&symbol);
+        let watch_name = name.trim();
+        let meaningful =
+            !watch_name.is_empty() && watch_name != symbol && watch_name != canonical;
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT name FROM holder_monitor WHERE symbol=?1",
+                params![canonical],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        let final_name = if meaningful {
+            watch_name.to_string()
+        } else if let Some(existing_name) = existing {
+            let trimmed = existing_name.trim();
+            if trimmed.is_empty() || trimmed == canonical || trimmed == symbol {
+                canonical.clone()
+            } else {
+                existing_name
+            }
+        } else {
+            canonical.clone()
+        };
+        conn.execute(
+            "INSERT INTO holder_monitor (symbol, name, enabled) VALUES (?1, ?2, 1)
+             ON CONFLICT(symbol) DO UPDATE SET name=excluded.name",
+            params![canonical, final_name],
+        )
+        .map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -268,4 +322,42 @@ pub fn enabled_monitor_symbols() -> Result<Vec<(String, String)>, String> {
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())
+}
+
+pub const POLL_SECS_MIN: u64 = 30;
+pub const POLL_SECS_MAX: u64 = 3600;
+const POLL_SECS_KEY: &str = "holder_poll_secs";
+
+pub fn clamp_poll_secs(secs: u64) -> u64 {
+    secs.clamp(POLL_SECS_MIN, POLL_SECS_MAX)
+}
+
+pub fn get_poll_secs(default_secs: u64) -> u64 {
+    let default_secs = clamp_poll_secs(default_secs);
+    let Ok(conn) = open_db() else {
+        return default_secs;
+    };
+    conn.query_row(
+        "SELECT value FROM settings WHERE key=?1",
+        params![POLL_SECS_KEY],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .and_then(|value| value.trim().parse::<u64>().ok())
+    .map(clamp_poll_secs)
+    .unwrap_or(default_secs)
+}
+
+pub fn save_poll_secs(secs: u64) -> Result<u64, String> {
+    let secs = clamp_poll_secs(secs);
+    let conn = open_db()?;
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![POLL_SECS_KEY, secs.to_string()],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(secs)
 }

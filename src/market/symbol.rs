@@ -1,5 +1,20 @@
 use crate::model::{Market, SymbolInfo};
 
+pub fn canonical_symbol(input: &str) -> Result<String, String> {
+    let raw = input.trim();
+    let info = parse_symbol(raw)?;
+    if info.market == Market::Us {
+        let upper = raw.to_ascii_uppercase();
+        let ticker = upper.strip_prefix("US").unwrap_or(&upper);
+        return Ok(format!("us{ticker}"));
+    }
+    Ok(info
+        .tencent_symbols
+        .first()
+        .cloned()
+        .unwrap_or_else(|| raw.to_string()))
+}
+
 pub fn parse_symbol(input: &str) -> Result<SymbolInfo, String> {
     let raw = input.trim();
     if raw.is_empty() {
@@ -192,6 +207,18 @@ mod tests {
         let symbol = parse_symbol("usBABA.N").unwrap();
         assert_eq!(symbol.tencent_symbols, vec!["usBABA.N"]);
         assert_eq!(symbol.eastmoney_secids, vec!["106.BABA"]);
+    }
+
+    #[test]
+    fn canonicalizes_symbols() {
+        assert_eq!(canonical_symbol("600000").unwrap(), "sh600000");
+        assert_eq!(canonical_symbol("SZ000001").unwrap(), "sz000001");
+        assert_eq!(canonical_symbol("159206").unwrap(), "sz159206");
+        assert_eq!(canonical_symbol("920001").unwrap(), "bj920001");
+        assert_eq!(canonical_symbol("hk700").unwrap(), "hk00700");
+        assert_eq!(canonical_symbol("usaapl").unwrap(), "usAAPL");
+        assert_eq!(canonical_symbol("usBABA.N").unwrap(), "usBABA.N");
+        assert!(canonical_symbol("TEST").is_err());
     }
 
     #[test]

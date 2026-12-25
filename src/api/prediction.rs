@@ -22,6 +22,7 @@ pub async fn api_predictions(
     if symbol.is_empty() {
         return Err(ApiError::BadRequest("请输入股票代码".to_string()));
     }
+    let symbol = crate::market::canonical_symbol(&symbol).unwrap_or(symbol);
     let limit = query.limit.unwrap_or(120).clamp(10, 500);
     prediction::history(
         &symbol,
@@ -107,6 +108,7 @@ pub async fn api_watch_add(
     parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     prediction::add_watch(&symbol, query.name.as_deref().unwrap_or(""))
         .map_err(ApiError::Upstream)?;
+    let _ = prediction::alerts::sync_watchlist_monitors();
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -119,6 +121,7 @@ pub async fn api_watch_remove(
     }
     parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     prediction::remove_watch(&symbol).map_err(ApiError::Upstream)?;
+    let _ = prediction::alerts::remove_monitor(&symbol);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -138,5 +141,8 @@ pub async fn api_watch_batch_remove(
         parse_symbol(symbol).map_err(ApiError::BadRequest)?;
     }
     let removed = prediction::remove_watches(&symbols).map_err(ApiError::Upstream)?;
+    for symbol in &symbols {
+        let _ = prediction::alerts::remove_monitor(symbol);
+    }
     Ok(Json(json!({ "ok": true, "removed": removed })))
 }

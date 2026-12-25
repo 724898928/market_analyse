@@ -1,7 +1,10 @@
+use std::collections::HashMap;
 use std::env;
 use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
+
+use crate::market::canonical_symbol;
 
 pub(crate) const DB_ENV: &str = "PREDICTION_DB";
 const DEFAULT_DB: &str = "predictions.db";
@@ -155,6 +158,330 @@ fn ensure_note_columns(conn: &Connection) -> Result<(), String> {
             [],
         )
         .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn normalize_symbol_keys() -> Result<(), String> {
+    let conn = open_db()?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|error| error.to_string())?;
+    match normalize_symbol_keys_with(&conn) {
+        Ok(()) => conn.execute_batch("COMMIT").map_err(|error| error.to_string()),
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+fn normalize_symbol_keys_with(conn: &Connection) -> Result<(), String> {
+    migrate_watchlist_symbols(conn)?;
+    migrate_notes_symbols(conn)?;
+    migrate_holder_cache_symbols(conn)?;
+    migrate_holder_monitor_symbols(conn)?;
+    migrate_holder_alerts_symbols(conn)?;
+    migrate_prediction_symbols(conn)?;
+    Ok(())
+}
+
+fn canonical_or_same(symbol: &str) -> String {
+    canonical_symbol(symbol).unwrap_or_else(|_| symbol.to_string())
+}
+
+fn distinct_symbols(conn: &Connection, table: &str) -> Result<Vec<String>, String> {
+    let sql = format!("SELECT DISTINCT symbol FROM {table} WHERE symbol<>''");
+    let mut statement = conn.prepare(&sql).map_err(|error| error.to_string())?;
+    statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())
+}
+
+fn symbol_exists(conn: &Connection, table: &str, symbol: &str) -> Result<bool, String> {
+    let sql = format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE symbol=?1)");
+    conn.query_row(&sql, params![symbol], |row| row.get::<_, i64>(0))
+        .map(|exists| exists != 0)
+        .map_err(|error| error.to_string())
+}
+
+fn migrate_watchlist_symbols(conn: &Connection) -> Result<(), String> {
+    for old in distinct_symbols(conn, "watchlist")? {
+        let target = canonical_or_same(&old);
+        if target == old {
+            continue;
+        }
+        if !symbol_exists(conn, "watchlist", &target)? {
+            conn.execute(
+                "UPDATE watchlist SET symbol=?2 WHERE symbol=?1",
+                params![old, target],
+            )
+            .map_err(|error| error.to_string())?;
+            continue;
+        }
+        conn.execute(
+            "UPDATE watchlist SET
+                 hits = hits + COALESCE((SELECT hits FROM watchlist WHERE symbol=?1), 0),
+                 analyzed_at = CASE
+                     WHEN COALESCE((SELECT analyzed_at FROM watchlist WHERE symbol=?1), '') > analyzed_at
+                     THEN (SELECT analyzed_at FROM watchlist WHERE symbol=?1)
+                     ELSE analyzed_at
+                 END,
+                 created_at = CASE
+                     WHEN COALESCE((SELECT created_at FROM watchlist WHERE symbol=?1), '') <> ''
+                          AND (created_at='' OR (SELECT created_at FROM watchlist WHERE symbol=?1) < created_at)
+                     THEN (SELECT created_at FROM watchlist WHERE symbol=?1)
+                     ELSE created_at
+                 END,
+                 pinned = MAX(pinned, COALESCE((SELECT pinned FROM watchlist WHERE symbol=?1), 0)),
+                 pin_order = CASE
+                     WHEN pinned=1 AND COALESCE((SELECT pinned FROM watchlist WHERE symbol=?1), 0)=1 THEN
+                         CASE
+                             WHEN pin_order<=0 THEN COALESCE((SELECT pin_order FROM watchlist WHERE symbol=?1), 0)
+                             WHEN COALESCE((SELECT pin_order FROM watchlist WHERE symbol=?1), 0)<=0 THEN pin_order
+                             ELSE MIN(pin_order, (SELECT pin_order FROM watchlist WHERE symbol=?1))
+                         END
+                     WHEN pinned=1 THEN pin_order
+                     ELSE COALESCE((SELECT pin_order FROM watchlist WHERE symbol=?1), pin_order)
+                 END,
+                 name = CASE
+                     WHEN trim(name)<>'' AND name<>?2 AND name<>?1 THEN name
+                     ELSE COALESCE((SELECT name FROM watchlist WHERE symbol=?1), name)
+                 END
+             WHERE symbol=?2",
+            params![old, target],
+        )
+        .map_err(|error| error.to_string())?;
+        conn.execute("DELETE FROM watchlist WHERE symbol=?1", params![old])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn migrate_notes_symbols(conn: &Connection) -> Result<(), String> {
+    for old in distinct_symbols(conn, "notes")? {
+        let target = canonical_or_same(&old);
+        if target == old {
+            continue;
+        }
+        conn.execute(
+            "UPDATE notes SET symbol=?2 WHERE symbol=?1",
+            params![old, target],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn migrate_holder_cache_symbols(conn: &Connection) -> Result<(), String> {
+    for old in distinct_symbols(conn, "holder_cache")? {
+        let target = canonical_or_same(&old);
+        if target == old {
+            continue;
+        }
+        if !symbol_exists(conn, "holder_cache", &target)? {
+            conn.execute(
+                "UPDATE holder_cache SET symbol=?2 WHERE symbol=?1",
+                params![old, target],
+            )
+            .map_err(|error| error.to_string())?;
+            continue;
+        }
+        let old_fetched: String = conn
+            .query_row(
+                "SELECT fetched_at FROM holder_cache WHERE symbol=?1",
+                params![old],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        let target_fetched: String = conn
+            .query_row(
+                "SELECT fetched_at FROM holder_cache WHERE symbol=?1",
+                params![target],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())?;
+        if old_fetched > target_fetched {
+            conn.execute(
+                "UPDATE holder_cache SET
+                     payload=(SELECT payload FROM holder_cache WHERE symbol=?1),
+                     fetched_at=(SELECT fetched_at FROM holder_cache WHERE symbol=?1)
+                 WHERE symbol=?2",
+                params![old, target],
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        conn.execute("DELETE FROM holder_cache WHERE symbol=?1", params![old])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+struct MonitorRow {
+    symbol: String,
+    raw_symbol: String,
+    name: String,
+    enabled: i64,
+    baseline: Option<String>,
+    last_checked_at: Option<String>,
+    last_alert_at: Option<String>,
+}
+
+fn baseline_report_date(payload: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(payload)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("report_date")
+                .and_then(|date| date.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+fn max_opt(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b > a { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+fn merge_monitor_row(existing: &mut MonitorRow, other: MonitorRow, canonical: &str) {
+    let name = {
+        let placeholders = [
+            canonical,
+            existing.raw_symbol.as_str(),
+            other.raw_symbol.as_str(),
+        ];
+        let candidates = [existing.name.trim(), other.name.trim()];
+        candidates
+            .iter()
+            .find(|name| {
+                !name.is_empty() && !placeholders.iter().any(|placeholder| placeholder == *name)
+            })
+            .map(|name| (*name).to_string())
+    };
+    if let Some(name) = name {
+        existing.name = name;
+    } else if existing.name.trim().is_empty() {
+        existing.name = canonical.to_string();
+    }
+    existing.enabled = existing.enabled.max(other.enabled);
+    existing.baseline = match (existing.baseline.take(), other.baseline) {
+        (Some(a), Some(b)) => {
+            if baseline_report_date(&b) > baseline_report_date(&a) {
+                Some(b)
+            } else {
+                Some(a)
+            }
+        }
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    existing.last_checked_at = max_opt(existing.last_checked_at.take(), other.last_checked_at);
+    existing.last_alert_at = max_opt(existing.last_alert_at.take(), other.last_alert_at);
+}
+
+fn migrate_holder_monitor_symbols(conn: &Connection) -> Result<(), String> {
+    let mut statement = conn
+        .prepare(
+            "SELECT symbol, name, enabled, baseline, last_checked_at, last_alert_at
+             FROM holder_monitor ORDER BY symbol ASC",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            let symbol: String = row.get(0)?;
+            Ok(MonitorRow {
+                raw_symbol: symbol.clone(),
+                symbol,
+                name: row.get(1)?,
+                enabled: row.get(2)?,
+                baseline: row.get(3)?,
+                last_checked_at: row.get(4)?,
+                last_alert_at: row.get(5)?,
+            })
+        })
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    drop(statement);
+
+    let mut changed = false;
+    let mut merged: HashMap<String, MonitorRow> = HashMap::new();
+    for row in rows {
+        let canonical = canonical_or_same(&row.symbol);
+        if canonical != row.symbol {
+            changed = true;
+        }
+        match merged.remove(&canonical) {
+            None => {
+                let mut normalized = row;
+                normalized.symbol = canonical.clone();
+                merged.insert(canonical, normalized);
+            }
+            Some(mut existing) => {
+                changed = true;
+                merge_monitor_row(&mut existing, row, &canonical);
+                merged.insert(canonical, existing);
+            }
+        }
+    }
+    if !changed {
+        return Ok(());
+    }
+    conn.execute("DELETE FROM holder_monitor", [])
+        .map_err(|error| error.to_string())?;
+    for row in merged.values() {
+        conn.execute(
+            "INSERT INTO holder_monitor
+                 (symbol, name, enabled, baseline, last_checked_at, last_alert_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                row.symbol,
+                row.name,
+                row.enabled,
+                row.baseline,
+                row.last_checked_at,
+                row.last_alert_at
+            ],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn migrate_holder_alerts_symbols(conn: &Connection) -> Result<(), String> {
+    for old in distinct_symbols(conn, "holder_alerts")? {
+        let target = canonical_or_same(&old);
+        if target == old {
+            continue;
+        }
+        conn.execute(
+            "UPDATE holder_alerts SET symbol=?2 WHERE symbol=?1",
+            params![old, target],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn migrate_prediction_symbols(conn: &Connection) -> Result<(), String> {
+    for old in distinct_symbols(conn, "predictions")? {
+        let target = canonical_or_same(&old);
+        if target == old {
+            continue;
+        }
+        conn.execute(
+            "UPDATE OR IGNORE predictions SET symbol=?2 WHERE symbol=?1",
+            params![old, target],
+        )
+        .map_err(|error| error.to_string())?;
+        conn.execute("DELETE FROM predictions WHERE symbol=?1", params![old])
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

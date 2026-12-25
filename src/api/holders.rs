@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 
 use super::{ApiError, AppState, dto::HolderQuery};
-use crate::market::{fetch_eastmoney_holders, parse_symbol};
+use crate::market::{canonical_symbol, fetch_eastmoney_holders, parse_symbol};
 use crate::model::{HolderInfo, SymbolInfo};
 use crate::prediction;
 
@@ -23,6 +23,7 @@ pub async fn api_holders(
     if symbol.is_empty() {
         return Err(ApiError::BadRequest("请输入股票代码".to_string()));
     }
+    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let force = matches!(query.refresh.as_deref(), Some("1" | "true" | "TRUE" | "True"));
     load_holder_info(
