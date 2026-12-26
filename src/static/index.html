@@ -340,15 +340,34 @@
     .leaders-actions select#leadersIndustry { max-width: 160px; }
     .leaders-actions input#watchSymbol { max-width: 240px; }
     .leaders-actions input#watchName { max-width: 150px; }
-    .watch-remove { height: 26px; padding: 0 10px; font-size: 12px; }
+    .watch-remove, .event-open { height: 26px; padding: 0 10px; font-size: 12px; }
     .watch-add { height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
-    .watch-pin { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
+    .watch-pin, .event-open { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
     .watch-note { height: 26px; padding: 0 10px; font-size: 12px; margin-right: 6px; }
     .watch-pin.active { background: rgba(59, 130, 246, 0.18); border-color: rgba(59, 130, 246, 0.5); color: #93c5fd; }
     #watchBody tr.pinned { background: rgba(59, 130, 246, 0.08); }
     #watchBody tr.pinned td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    #watchBody tr { cursor: pointer; transition: background 0.15s ease; }
+    #watchBody tr:hover { background: rgba(59, 130, 246, 0.08); }
+    #watchPanelSection .leaders-table-wrap table { min-width: 1360px; }
     .pin-limit { flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
     .pin-limit input { width: 64px; height: 30px; padding: 0 6px; }
+    .events-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.45);
+      font-size: 12px;
+    }
+    .events-toolbar-title { color: #cbd5e1; font-weight: 600; margin-right: 2px; }
+    .events-toolbar input#eventPollSecs { width: 80px; }
+    .events-toolbar button { height: 28px; padding: 0 10px; font-size: 12px; }
+    .events-toolbar .event-status { margin: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .watch-check { width: 36px; text-align: center !important; }
     .watch-check input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
     .task-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0 10px; }
@@ -394,6 +413,127 @@
     }
     .table-empty { text-align: center !important; color: #6b7280; padding: 18px 0 !important; }
     .table-empty.error { color: #f87171; }
+    .event-bias {
+      display: inline-block;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .event-bias.bullish { color: #fca5a5; background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); }
+    .event-bias.bearish { color: #86efac; background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.35); }
+    .event-bias.neutral { color: #cbd5e1; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.3); }
+    .event-bias.pending { color: #fcd34d; background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.35); }
+    .event-score { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+    .event-summary-cell { min-width: 290px; max-width: 420px; }
+    .event-conclusion-button {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .event-conclusion-button:hover .event-conclusion-text { color: #93c5fd; }
+    .event-conclusion-text { display: block; white-space: normal; word-break: break-word; }
+    .event-conclusion-empty { color: var(--muted); font-size: 12px; }
+    .event-latest {
+      display: block;
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--muted);
+      max-width: 380px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .event-error { display: block; color: #f87171; font-size: 11px; margin-top: 3px; max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .event-status { margin: -4px 0 8px; }
+    .event-status.ok { color: #34d399; }
+    .event-status.error { color: #f87171; }
+    .event-status.loading { color: #93c5fd; }
+    .event-detail-modal {
+      display: flex;
+      flex-direction: column;
+      width: min(920px, 100%);
+      max-height: 88vh;
+      overflow: hidden;
+    }
+    .event-detail-head { flex-shrink: 0; align-items: flex-start; }
+    .event-detail-head h3 { word-break: break-word; }
+    .event-detail-head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+    .event-detail-head-actions button { height: 30px; padding: 0 12px; font-size: 12px; }
+    .event-detail-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      margin-top: 8px;
+      padding-right: 6px;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .event-detail-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .event-detail-metric { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .event-detail-metric strong { color: var(--text); font-variant-numeric: tabular-nums; }
+    .event-detail-time { color: var(--muted); font-size: 11px; margin-top: 6px; }
+    .event-detail-summary {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      border-radius: 8px;
+      background: rgba(59, 130, 246, 0.08);
+      color: #dbeafe;
+      font-size: 13px;
+      line-height: 1.6;
+      word-break: break-word;
+    }
+    .event-detail-error {
+      margin-top: 8px;
+      padding: 7px 9px;
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.08);
+      color: #fca5a5;
+      font-size: 12px;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    .event-detail-section-title { margin: 12px 0 6px; color: var(--muted); font-size: 12px; }
+    .event-detail-list { display: flex; flex-direction: column; gap: 8px; }
+    .event-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: rgba(255, 255, 255, 0.02);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .event-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .event-item-title { color: #dbeafe; font-weight: 500; word-break: break-word; }
+    a.event-item-title { text-decoration: none; }
+    a.event-item-title:hover { text-decoration: underline; color: #93c5fd; }
+    .event-item-meta { color: var(--muted); font-size: 11px; margin-top: 3px; word-break: break-word; }
+    .event-item-summary { color: #cbd5e1; font-size: 12px; margin-top: 4px; line-height: 1.55; word-break: break-word; white-space: pre-wrap; }
+    .event-source {
+      display: inline-block;
+      font-size: 11px;
+      padding: 0 6px;
+      border: 1px solid #2b3a52;
+      border-radius: 4px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .event-impact { font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .event-impact.bullish { color: #fca5a5; }
+    .event-impact.bearish { color: #86efac; }
+    .event-impact.neutral { color: #cbd5e1; }
+    .event-detail-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 18px 0; line-height: 1.7; }
     .pagination {
       display: flex;
       flex-wrap: wrap;
@@ -772,7 +912,7 @@
 
     <details id="watchPanelSection" class="panel watch-panel" open>
       <summary class="leaders-head">
-        <h2>自选股</h2>
+        <h2>自选股与公司事件 <span id="eventPollInfo" class="hint"></span></h2>
         <div class="leaders-actions">
           <input id="watchSymbol" placeholder="sh600000 / 000001 / hk00700 / usAAPL" autocomplete="off">
           <input id="watchName" placeholder="备注名称（可选）" autocomplete="off">
@@ -782,14 +922,33 @@
           <button id="watchBatchRemove" class="ghost" type="button">批量删除</button>
         </div>
       </summary>
-      <div id="watchSummary" class="hint leaders-summary">通过输入框或龙头股“加自选”手动添加；庄家类型与持股比例来自东方财富股东/主力数据；置顶股票排在前面，首个代码为默认行情；点击行加载K线，点击“笔记”查看该股笔记，勾选后可批量删除</div>
+      <div id="watchSummary" class="hint leaders-summary">通过输入框或龙头股“加自选”添加；庄家类型与持股比例来自东方财富股东/主力数据；置顶股票排在前面，首个代码为默认行情；点击行加载K线，“事件”弹框查看公司事件明细，“笔记”查看该股笔记，勾选后可批量删除</div>
+      <div class="events-toolbar">
+        <span class="events-toolbar-title">公司事件分析</span>
+        <label class="pin-limit" title="公司事件分析间隔（30-86400 秒，默认 600 秒=10 分钟）">间隔 <input id="eventPollSecs" type="number" min="30" max="86400" step="30" value="600"> 秒</label>
+        <button id="eventPollSave" class="ghost" type="button">保存间隔</button>
+        <button id="eventRunNow" type="button">立即分析全部</button>
+        <button id="eventsRefresh" class="ghost" type="button">刷新事件</button>
+        <span id="eventStatus" class="hint event-status hidden"></span>
+      </div>
       <div class="leaders-table-wrap">
-        <table>
+        <table class="watch-events-table">
           <thead>
-            <tr><th class="watch-check"><input type="checkbox" id="watchCheckAll" title="全选/取消全选"></th><th>代码</th><th>名称</th><th>庄家类型</th><th>持股比例</th><th>分析次数</th><th>最近分析</th><th>操作</th></tr>
+            <tr>
+              <th class="watch-check"><input type="checkbox" id="watchCheckAll" title="全选/取消全选"></th>
+              <th>代码 / 名称</th>
+              <th>庄家类型</th>
+              <th>持股比例</th>
+              <th>分析次数</th>
+              <th>事件方向</th>
+              <th>评分 / 置信度</th>
+              <th>结论与最新事件</th>
+              <th>最近分析</th>
+              <th>操作</th>
+            </tr>
           </thead>
           <tbody id="watchBody">
-            <tr><td colspan="8" class="table-empty">正在加载自选股…</td></tr>
+            <tr><td colspan="10" class="table-empty">正在加载自选股与公司事件…</td></tr>
           </tbody>
         </table>
       </div>
@@ -1208,6 +1367,25 @@
     </div>
   </div>
 
+  <div id="eventDetailModal" class="modal-overlay hidden">
+    <div class="modal event-detail-modal" role="dialog" aria-modal="true" aria-labelledby="eventDetailTitle">
+      <div class="modal-head event-detail-head">
+        <div>
+          <h3 id="eventDetailTitle">公司事件分析</h3>
+          <div class="hint">数据来源：东方财富公告与资讯 · 点击事件标题打开原文</div>
+        </div>
+        <div class="event-detail-head-actions">
+          <button id="eventDetailRun" class="ghost" type="button">分析该股</button>
+          <button id="eventDetailClose" class="ghost" type="button">关闭</button>
+        </div>
+      </div>
+      <div id="eventDetailStatus" class="hint event-status hidden"></div>
+      <div id="eventDetailScroll" class="event-detail-scroll">
+        <div id="eventDetailContent"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="alertToast" class="alert-toast hidden"></div>
   <script src="/assets/echarts.min.js"></script>
   <script>
@@ -1254,6 +1432,26 @@
     let klineRenderArgs = null;
     const chipLineVisible = { price: true, avgPrice: true, cost: true, support: true, resistance: true };
     const analysisPanelVisible = { alerts: true, watch: true, leaders: true };
+    const EVENT_BIAS_META = {
+      bullish: { label: '做多', cls: 'bullish' },
+      bearish: { label: '做空', cls: 'bearish' },
+      neutral: { label: '中性', cls: 'neutral' },
+      pending: { label: '待分析', cls: 'pending' },
+    };
+    let watchItems = [];
+    let watchPinLimit = 0;
+    let watchLoaded = false;
+    let watchError = '';
+    let eventBoardItems = {};
+    let eventBoardLoaded = false;
+    let eventBoardError = '';
+    let eventBoardRunning = false;
+    let eventBoardLoading = false;
+    let eventBoardPromise = null;
+    let eventRefreshTimer = null;
+    let eventDetailSymbol = '';
+    let eventDetailRunBusy = false;
+    let eventDetailLastHtml = '';
     const leadersState = {
       page: 1,
       pageSize: 10,
@@ -2890,40 +3088,19 @@
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const payload = await response.json();
         const items = payload.items || [];
-        const limit = Number(payload.pin_limit) || 0;
-        if (document.activeElement !== $('pinLimit')) $('pinLimit').value = limit;
+        watchPinLimit = Number(payload.pin_limit) || 0;
+        if (document.activeElement !== $('pinLimit')) $('pinLimit').value = watchPinLimit;
         if (applyDefault && items.length > 0 && items[0].symbol) {
           $('symbol').value = items[0].symbol;
         }
-        const rows = items.map((item) => {
-          const time = item.hits > 0 ? fmtNoteTime(item.analyzed_at) : '-';
-          const pinned = !!item.pinned;
-          const holder = item.holder || {};
-          const dealerTitle = holder.dealer_basis ? ' title="' + escapeHtml(holder.dealer_basis) + '"' : '';
-          return '<tr class="' + (pinned ? 'pinned' : '') + '" data-symbol="' + escapeHtml(item.symbol) + '">' +
-            '<td class="watch-check"><input type="checkbox" class="watch-select" data-symbol="' + escapeHtml(item.symbol) + '" aria-label="选择 ' + escapeHtml(item.symbol) + '"></td>' +
-            '<td>' + escapeHtml(item.symbol) + (pinned ? ' <span class="tag">置顶</span>' : '') + '</td>' +
-            '<td>' + escapeHtml(item.name) + '</td>' +
-            '<td' + dealerTitle + '>' + escapeHtml(holder.dealer_type || '-') + '</td>' +
-            '<td>' + fmtPct(holder.holding_ratio) + '</td>' +
-            '<td>' + item.hits + '</td>' +
-            '<td>' + escapeHtml(time) + '</td>' +
-            '<td><button type="button" class="ghost watch-pin' + (pinned ? ' active' : '') +
-              '" data-pin="' + escapeHtml(item.symbol) + '" data-pinned="' + (pinned ? '1' : '0') + '">' +
-              (pinned ? '取消置顶' : '置顶') + '</button>' +
-              '<button type="button" class="ghost watch-note" data-note-symbol="' + escapeHtml(item.symbol) +
-              '" data-note-name="' + escapeHtml(item.name) + '">笔记</button>' +
-              '<button type="button" class="ghost watch-remove" data-remove="' + escapeHtml(item.symbol) + '">删除</button></td>' +
-            '</tr>';
-        }).join('');
+        watchItems = items;
+        watchLoaded = true;
+        watchError = '';
         $('watchCheckAll').checked = false;
-        $('watchBody').innerHTML = rows || '<tr><td colspan="8" class="table-empty">暂无自选股，可通过输入框或龙头股“加自选”添加</td></tr>';
-        const pinnedCount = items.filter((item) => item.pinned).length;
-        $('watchSummary').textContent = '共 ' + items.length + ' 只 · 置顶 ' + pinnedCount + ' / ' + limit +
-          ' · 首个代码为默认行情 · 点击行加载，勾选后可批量删除';
       } catch (error) {
-        $('watchBody').innerHTML = '<tr><td colspan="8" class="table-empty">自选股加载失败：' + escapeHtml(error.message) + '</td></tr>';
+        watchError = error.message || '网络错误';
       }
+      renderWatchTable();
     }
 
     async function toggleWatchPin(symbol, pinned) {
@@ -2985,6 +3162,7 @@
         $('watchSymbol').value = '';
         $('watchName').value = '';
         await loadWatchlist();
+        loadEventBoard(true);
         setStatus('已添加自选股 ' + symbol, 'ok');
       } catch (error) {
         setStatus('添加自选股失败：' + error.message, 'error');
@@ -3008,6 +3186,7 @@
         if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
         await loadWatchlist();
         loadMonitorInfo();
+        loadEventBoard(true);
         setStatus('已加入自选股 ' + symbol + (name ? '（' + name + '）' : ''), 'ok');
       } catch (error) {
         setStatus('加入自选股失败：' + error.message, 'error');
@@ -3022,7 +3201,7 @@
         try { result = await response.json(); } catch (error) { result = {}; }
         if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
         setStatus('已手动加入自选股 ' + symbol, 'ok');
-        loadWatchlist();
+        loadWatchlist().then(() => loadEventBoard(true));
       } catch (error) {
         setStatus('加入自选股失败：' + error.message, 'error');
       }
@@ -3036,6 +3215,7 @@
         try { result = await response.json(); } catch (error) { result = {}; }
         if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
         await loadWatchlist();
+        loadEventBoard(true);
         setStatus('已删除自选股 ' + symbol, 'ok');
       } catch (error) {
         setStatus('删除自选股失败：' + error.message, 'error');
@@ -3060,6 +3240,7 @@
         try { result = await response.json(); } catch (error) { result = {}; }
         if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
         await loadWatchlist();
+        loadEventBoard(true);
         setStatus('已批量删除 ' + (result.removed ?? symbols.length) + ' 只自选股', 'ok');
       } catch (error) {
         setStatus('批量删除失败：' + error.message, 'error');
@@ -3802,6 +3983,11 @@
         : key === 'watch' ? 'watchPanelSection' : 'leadersPanelSection';
     }
 
+    function analysisPanelStorageKey(key) {
+      return key === 'alerts' ? 'alertsPanelOpen'
+        : key === 'watch' ? 'watchPanelOpen' : 'leadersPanelOpen';
+    }
+
     function syncAnalysisSideMenu() {
       document.querySelectorAll('#analysisSidebar .side-menu-item').forEach((item) => {
         const key = item.dataset.panel;
@@ -3840,8 +4026,7 @@
       analysisPanelVisible[key] = !analysisPanelVisible[key];
       try {
         localStorage.setItem(
-          key === 'alerts' ? 'alertsPanelOpen'
-            : key === 'watch' ? 'watchPanelOpen' : 'leadersPanelOpen',
+          analysisPanelStorageKey(key),
           analysisPanelVisible[key] ? 'open' : 'closed'
         );
       } catch (error) {
@@ -4207,6 +4392,460 @@
       }
     }
 
+    function eventBiasMeta(bias) {
+      return EVENT_BIAS_META[bias] || EVENT_BIAS_META.pending;
+    }
+
+    function fmtEventPoll(secs) {
+      const value = Number(secs) || 600;
+      return value % 60 === 0 ? '每 ' + (value / 60) + ' 分钟' : '每 ' + value + ' 秒';
+    }
+
+    function fmtEventDate(date) {
+      return date ? String(date).slice(0, 10) : '';
+    }
+
+    function fmtEventScore(score) {
+      const value = Number(score) || 0;
+      return (value > 0 ? '+' : '') + value.toFixed(1);
+    }
+
+    function safeEventUrl(url) {
+      return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
+    }
+
+    function setEventStatus(message, kind = '') {
+      const el = $('eventStatus');
+      if (!el) return;
+      if (!message) {
+        el.textContent = '';
+        el.className = 'hint event-status hidden';
+        return;
+      }
+      el.textContent = message;
+      el.className = 'hint event-status' + (kind ? ' ' + kind : '');
+    }
+
+    function setEventDetailStatus(message, kind = '') {
+      const el = $('eventDetailStatus');
+      if (!el) return;
+      if (!message) {
+        el.textContent = '';
+        el.className = 'hint event-status hidden';
+        return;
+      }
+      el.textContent = message;
+      el.className = 'hint event-status' + (kind ? ' ' + kind : '');
+    }
+
+    function findWatchItem(symbol) {
+      return watchItems.find((item) => item.symbol === symbol) || null;
+    }
+
+    function renderEventDetail(item) {
+      const events = Array.isArray(item.events) ? item.events : [];
+      if (!events.length) {
+        return '<div class="event-detail-empty">' +
+          (item.last_error ? '尚未成功获取事件，后台会继续重试' : '暂未抓取到相关公司事件') + '</div>';
+      }
+      return '<div class="event-detail-list">' + events.map((event) => {
+        const impactKey = Object.prototype.hasOwnProperty.call(EVENT_BIAS_META, event.impact)
+          ? event.impact : 'neutral';
+        const impactMeta = EVENT_BIAS_META[impactKey];
+        const score = Number(event.score) || 0;
+        const scoreText = (score > 0 ? '+' : '') + score.toFixed(0);
+        const url = safeEventUrl(event.url);
+        const title = url
+          ? '<a class="event-item-title" href="' + escapeHtml(url) + '" target="_blank" rel="noreferrer">' +
+            escapeHtml(event.title || '-') + '</a>'
+          : '<span class="event-item-title">' + escapeHtml(event.title || '-') + '</span>';
+        const metaParts = [];
+        const eventDate = fmtEventDate(event.event_date);
+        if (eventDate) metaParts.push(eventDate);
+        if (event.source) metaParts.push(event.source);
+        if (event.event_type) metaParts.push(event.event_type);
+        if (event.reason) metaParts.push(event.reason);
+        const meta = metaParts.map(escapeHtml).join(' · ');
+        const eventSummary = event.summary
+          ? '<div class="event-item-summary">' + escapeHtml(event.summary) + '</div>' : '';
+        return '<div class="event-item">' +
+          '<div class="event-item-head">' +
+            '<span class="event-impact ' + impactKey + '">' + impactMeta.label + ' ' + scoreText + '</span>' +
+            '<span class="event-source">' + escapeHtml(event.source || '-') + '</span>' +
+            title +
+          '</div>' +
+          (meta ? '<div class="event-item-meta">' + meta + '</div>' : '') +
+          eventSummary +
+          '</div>';
+      }).join('') + '</div>';
+    }
+
+    function renderEventDetailModal(preserveScroll = true) {
+      const overlay = $('eventDetailModal');
+      if (!overlay || overlay.classList.contains('hidden') || !eventDetailSymbol) return;
+      const symbol = eventDetailSymbol;
+      const eventItem = eventBoardItems[symbol] || null;
+      const watchItem = findWatchItem(symbol);
+      const name = (eventItem && eventItem.name) || (watchItem && watchItem.name) || '';
+      const scrollEl = $('eventDetailScroll');
+      const keepScroll = preserveScroll && scrollEl ? scrollEl.scrollTop : 0;
+      $('eventDetailTitle').textContent = (name && name !== symbol ? name + ' · ' : '') + symbol + ' 公司事件分析';
+      const runButton = $('eventDetailRun');
+      if (runButton) {
+        runButton.disabled = eventDetailRunBusy;
+        runButton.textContent = eventDetailRunBusy ? '分析中…' : '分析该股';
+      }
+      let html = '';
+      if (!eventItem) {
+        html = '<div class="event-detail-empty">' +
+          (watchItem
+            ? '该股票尚未生成公司事件分析，点击右上角“分析该股”立即抓取分析，或等待后台自动分析。'
+            : '该股票不在自选股中。') +
+          '</div>';
+      } else {
+        const meta = eventBiasMeta(eventItem.bias);
+        const hasAnalysis = !!eventItem.analyzed_at;
+        const score = Number(eventItem.score) || 0;
+        const scoreColor = hasAnalysis ? (score > 0 ? UP : (score < 0 ? DOWN : '')) : '';
+        const scoreText = hasAnalysis ? fmtEventScore(score) : '-';
+        const confidence = hasAnalysis ? Math.round(Number(eventItem.confidence) || 0) + '%' : '-';
+        const events = Array.isArray(eventItem.events) ? eventItem.events : [];
+        const latest = events[0] || null;
+        html += '<div class="event-detail-overview">' +
+          '<div class="event-detail-metrics">' +
+            '<span class="event-bias ' + meta.cls + '">' + meta.label + '</span>' +
+            '<span class="event-detail-metric">评分 <strong' +
+              (scoreColor ? ' style="color:' + scoreColor + '"' : '') + '>' + scoreText + '</strong></span>' +
+            '<span class="event-detail-metric">置信度 <strong>' + confidence + '</strong></span>' +
+            '<span class="event-detail-metric">事件 <strong>' + (hasAnalysis ? events.length : '-') + '</strong>' +
+              (hasAnalysis
+                ? '（多 ' + (eventItem.positive_count ?? 0) + ' / 空 ' + (eventItem.negative_count ?? 0) +
+                  ' / 中 ' + (eventItem.neutral_count ?? 0) + '）'
+                : '') +
+            '</span>' +
+          '</div>' +
+          '<div class="event-detail-time">' +
+            (hasAnalysis ? '分析时间：' + escapeHtml(fmtNoteTime(eventItem.analyzed_at)) : '尚未分析') +
+            (latest ? ' · 最新事件：' + escapeHtml(fmtEventDate(latest.event_date)) : '') +
+          '</div>' +
+          '</div>';
+        if (eventItem.summary) {
+          html += '<div class="event-detail-summary">' + escapeHtml(eventItem.summary) + '</div>';
+        }
+        if (eventItem.last_error) {
+          html += '<div class="event-detail-error">最近一次抓取失败：' + escapeHtml(eventItem.last_error) + '</div>';
+        }
+        html += '<div class="event-detail-section-title">相关事件明细（' + events.length + ' 条，按时间倒序）</div>';
+        if (hasAnalysis || events.length) {
+          html += renderEventDetail(eventItem);
+        } else {
+          html += '<div class="event-detail-empty">' +
+            (eventItem.last_error
+              ? '尚未成功获取事件，点击右上角“分析该股”可重试。'
+              : '尚未获取事件，点击右上角“分析该股”或等待后台自动分析。') +
+            '</div>';
+        }
+      }
+      const modalKey = symbol + '\n' + html;
+      if (!preserveScroll || eventDetailLastHtml !== modalKey) {
+        $('eventDetailContent').innerHTML = html;
+        eventDetailLastHtml = modalKey;
+      }
+      if (scrollEl) scrollEl.scrollTop = keepScroll;
+    }
+
+    function openEventDetailModal(symbol) {
+      if (!symbol) return;
+      eventDetailSymbol = symbol;
+      eventDetailLastHtml = '';
+      setEventDetailStatus('');
+      $('eventDetailModal').classList.remove('hidden');
+      renderEventDetailModal(false);
+      const scrollEl = $('eventDetailScroll');
+      if (scrollEl) scrollEl.scrollTop = 0;
+      $('eventDetailClose').focus();
+    }
+
+    function closeEventDetailModal() {
+      eventDetailSymbol = '';
+      eventDetailLastHtml = '';
+      setEventDetailStatus('');
+      $('eventDetailModal').classList.add('hidden');
+    }
+
+    function eventCellHtml(eventItem) {
+      if (!eventItem) {
+        const errorText = eventBoardError ? '事件分析加载失败' : '';
+        const text = errorText || (eventBoardLoaded ? '待分析' : '分析加载中…');
+        return {
+          bias: '<span class="event-bias pending">' + (eventBoardError ? '未知' : '待分析') + '</span>',
+          score: '-',
+          conclusion: '<span class="event-conclusion-empty"' +
+            (errorText ? ' title="' + escapeHtml(eventBoardError) + '"' : '') + '>' +
+            escapeHtml(text) + '</span>',
+        };
+      }
+      const meta = eventBiasMeta(eventItem.bias);
+      const hasAnalysis = !!eventItem.analyzed_at;
+      const score = Number(eventItem.score) || 0;
+      const scoreColor = hasAnalysis ? (score > 0 ? UP : (score < 0 ? DOWN : '')) : '';
+      const scoreText = hasAnalysis ? fmtEventScore(score) : '-';
+      const confidence = hasAnalysis ? Math.round(Number(eventItem.confidence) || 0) + '%' : '-';
+      const scoreHtml = '<span class="event-score"' +
+        (scoreColor ? ' style="color:' + scoreColor + '"' : '') + '>' + scoreText + '</span>' +
+        (hasAnalysis ? '<div class="hint">置信度 ' + confidence + '</div>' : '');
+      const events = Array.isArray(eventItem.events) ? eventItem.events : [];
+      const latest = events[0] || null;
+      const summaryText = eventItem.summary ||
+        (hasAnalysis ? '暂无结论' : (eventBoardRunning ? '后台分析中…' : '待分析'));
+      const latestHtml = latest
+        ? '<span class="event-latest" title="' + escapeHtml(latest.title || '') + '">最新：' +
+          escapeHtml(fmtEventDate(latest.event_date)) + ' · ' + escapeHtml(latest.title || '') + '</span>'
+        : '';
+      const errorHtml = eventItem.last_error
+        ? '<span class="event-error" title="' + escapeHtml(eventItem.last_error) + '">抓取失败：' +
+          escapeHtml(eventItem.last_error) + '</span>'
+        : '';
+      return {
+        bias: '<span class="event-bias ' + meta.cls + '">' + meta.label + '</span>',
+        score: scoreHtml,
+        conclusion: '<button type="button" class="event-conclusion-button" data-event-open="' +
+          escapeHtml(eventItem.symbol) + '" title="点击查看公司事件明细">' +
+          '<span class="event-conclusion-text">' + escapeHtml(summaryText) + '</span>' +
+          latestHtml + errorHtml + '</button>',
+      };
+    }
+
+    function updateWatchSummary() {
+      const summary = $('watchSummary');
+      if (!summary) return;
+      if (watchError) {
+        summary.textContent = '自选股加载失败：' + watchError;
+        return;
+      }
+      if (!watchLoaded) {
+        summary.textContent = '正在加载自选股与公司事件…';
+        return;
+      }
+      const pinnedCount = watchItems.filter((item) => item.pinned).length;
+      const analyzedCount = watchItems.filter((item) => {
+        const eventItem = eventBoardItems[item.symbol];
+        return eventItem && eventItem.analyzed_at;
+      }).length;
+      let text = '共 ' + watchItems.length + ' 只 · 置顶 ' + pinnedCount + ' / ' + watchPinLimit +
+        ' · 公司事件已分析 ' + analyzedCount + ' / ' + watchItems.length + ' 只' +
+        ' · 首个代码为默认行情；点击行加载K线，“事件”弹框查看可滚动明细，“笔记”查看该股笔记';
+      if (eventBoardError) text += ' · 事件刷新失败：' + eventBoardError;
+      summary.textContent = text;
+    }
+
+    function renderWatchTable() {
+      const body = $('watchBody');
+      if (!body) return;
+      if (watchError) {
+        body.innerHTML = '<tr><td colspan="10" class="table-empty error">自选股加载失败：' +
+          escapeHtml(watchError) + '</td></tr>';
+        updateWatchSummary();
+        return;
+      }
+      if (!watchLoaded) {
+        body.innerHTML = '<tr><td colspan="10" class="table-empty">正在加载自选股与公司事件…</td></tr>';
+        updateWatchSummary();
+        return;
+      }
+      if (!watchItems.length) {
+        body.innerHTML = '<tr><td colspan="10" class="table-empty">暂无自选股，可通过输入框或龙头股“加自选”添加</td></tr>';
+        updateWatchSummary();
+        return;
+      }
+      const selected = new Set(selectedWatchSymbols());
+      body.innerHTML = watchItems.map((item) => {
+        const pinned = !!item.pinned;
+        const holder = item.holder || {};
+        const dealerTitle = holder.dealer_basis ? ' title="' + escapeHtml(holder.dealer_basis) + '"' : '';
+        const watchTime = item.hits > 0 ? fmtNoteTime(item.analyzed_at) : '-';
+        const eventItem = eventBoardItems[item.symbol] || null;
+        const eventCells = eventCellHtml(eventItem);
+        const eventTime = eventItem && eventItem.analyzed_at ? fmtNoteTime(eventItem.analyzed_at) : '';
+        const nameLine = item.name && item.name !== item.symbol
+          ? '<div class="hint">' + escapeHtml(item.name) + '</div>' : '';
+        const checked = selected.has(item.symbol) ? ' checked' : '';
+        return '<tr class="' + (pinned ? 'pinned' : '') + '" data-symbol="' + escapeHtml(item.symbol) + '">' +
+          '<td class="watch-check"><input type="checkbox" class="watch-select" data-symbol="' +
+            escapeHtml(item.symbol) + '" aria-label="选择 ' + escapeHtml(item.symbol) + '"' + checked + '></td>' +
+          '<td class="leader-code">' + escapeHtml(item.symbol) +
+            (pinned ? ' <span class="tag">置顶</span>' : '') + nameLine + '</td>' +
+          '<td' + dealerTitle + '>' + escapeHtml(holder.dealer_type || '-') + '</td>' +
+          '<td>' + fmtPct(holder.holding_ratio) + '</td>' +
+          '<td>' + item.hits + '</td>' +
+          '<td>' + eventCells.bias + '</td>' +
+          '<td>' + eventCells.score + '</td>' +
+          '<td class="event-summary-cell">' + eventCells.conclusion + '</td>' +
+          '<td>' + escapeHtml(watchTime) +
+            (eventTime ? '<div class="hint">事件 ' + escapeHtml(eventTime) + '</div>' : '') + '</td>' +
+          '<td>' +
+            '<button type="button" class="ghost event-open" data-event-open="' +
+              escapeHtml(item.symbol) + '">事件</button>' +
+            '<button type="button" class="ghost watch-pin' + (pinned ? ' active' : '') + '" data-pin="' +
+              escapeHtml(item.symbol) + '" data-pinned="' + (pinned ? '1' : '0') + '">' +
+              (pinned ? '取消置顶' : '置顶') + '</button>' +
+            '<button type="button" class="ghost watch-note" data-note-symbol="' +
+              escapeHtml(item.symbol) + '" data-note-name="' + escapeHtml(item.name || '') + '">笔记</button>' +
+            '<button type="button" class="ghost watch-remove" data-remove="' +
+              escapeHtml(item.symbol) + '">删除</button>' +
+          '</td>' +
+          '</tr>';
+      }).join('');
+      updateWatchSummary();
+      if (eventDetailSymbol) renderEventDetailModal();
+    }
+
+    async function loadEventBoard(force = false) {
+      if (eventBoardPromise) {
+        if (!force) return eventBoardPromise;
+        try { await eventBoardPromise; } catch (error) {}
+        return loadEventBoard(false);
+      }
+      eventBoardLoading = true;
+      eventBoardPromise = (async () => {
+        try {
+          const response = await fetch('/api/events');
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const payload = await response.json();
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          const map = {};
+          items.forEach((item) => {
+            if (item && item.symbol) map[item.symbol] = item;
+          });
+          eventBoardItems = map;
+          eventBoardLoaded = true;
+          eventBoardError = '';
+          eventBoardRunning = !!payload.running;
+          const pollSecs = Number(payload.poll_secs) || 600;
+          if ($('eventPollInfo')) {
+            $('eventPollInfo').textContent = (eventBoardRunning ? '抓取分析中 · ' : '') +
+              fmtEventPoll(pollSecs) + '自动分析';
+            $('eventPollInfo').title = eventBoardRunning
+              ? '后台公司事件分析任务运行中'
+              : '后台按设定间隔自动抓取自选股公告与资讯并分析';
+          }
+          const input = $('eventPollSecs');
+          if (input && document.activeElement !== input) input.value = pollSecs;
+        } catch (error) {
+          eventBoardLoaded = true;
+          eventBoardError = error.message || '网络错误';
+          if ($('eventPollInfo')) {
+            $('eventPollInfo').textContent = '公司事件分析加载失败';
+            $('eventPollInfo').title = eventBoardError;
+          }
+        } finally {
+          eventBoardLoading = false;
+          eventBoardPromise = null;
+        }
+        renderWatchTable();
+      })();
+      return eventBoardPromise;
+    }
+
+    function startEventAutoRefresh() {
+      if (eventRefreshTimer) return;
+      eventRefreshTimer = setInterval(() => {
+        if (!document.hidden && currentPage === 'analysis') loadEventBoard();
+      }, 30000);
+    }
+
+    async function saveEventPollSecs() {
+      const input = $('eventPollSecs');
+      const secs = Number(input.value);
+      if (!Number.isInteger(secs) || secs < 30 || secs > 86400) {
+        setEventStatus('分析间隔需在 30-86400 秒之间的整数（默认 600 秒=10 分钟）', 'error');
+        return;
+      }
+      try {
+        const response = await fetch('/api/events/poll?secs=' + encodeURIComponent(String(secs)), { method: 'POST' });
+        let result = {};
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        input.blur();
+        await loadEventBoard(true);
+        setEventStatus('公司事件分析间隔已设为' + fmtEventPoll(result.poll_secs ?? secs), 'ok');
+      } catch (error) {
+        setEventStatus('设置分析间隔失败：' + error.message, 'error');
+      }
+    }
+
+    async function runEventAnalysisNow() {
+      const button = $('eventRunNow');
+      if (button.disabled) return;
+      button.disabled = true;
+      if ($('eventsRefresh')) $('eventsRefresh').disabled = true;
+      setEventStatus('正在抓取并分析自选股公司公告与资讯，请稍候…', 'loading');
+      try {
+        const response = await fetch('/api/events/run', { method: 'POST' });
+        let result = {};
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        if (result.skipped) {
+          setEventStatus('公司事件分析任务正在后台运行中，稍后将自动刷新结果', 'loading');
+          setTimeout(loadEventBoard, 8000);
+        } else {
+          const analyzed = Number(result.analyzed) || 0;
+          const failed = Number(result.failed) || 0;
+          const errors = Array.isArray(result.errors) ? result.errors : [];
+          let message = '公司事件分析完成：成功 ' + analyzed + ' 只，失败 ' + failed + ' 只';
+          if (errors.length) {
+            const first = String(errors[0]);
+            message += '（' + (first.length > 120 ? first.slice(0, 120) + '…' : first) + '）';
+          }
+          setEventStatus(message, failed > 0 ? 'error' : 'ok');
+        }
+        await loadEventBoard(true);
+      } catch (error) {
+        setEventStatus('公司事件分析失败：' + error.message, 'error');
+      } finally {
+        button.disabled = false;
+        if ($('eventsRefresh')) $('eventsRefresh').disabled = false;
+      }
+    }
+
+    async function runEventAnalysisForSymbol() {
+      const symbol = eventDetailSymbol;
+      if (!symbol || eventDetailRunBusy) return;
+      eventDetailRunBusy = true;
+      renderEventDetailModal();
+      setEventDetailStatus('正在抓取该股公司公告与资讯并分析，请稍候…', 'loading');
+      try {
+        const response = await fetch('/api/events/run?symbol=' + encodeURIComponent(symbol), { method: 'POST' });
+        let result = {};
+        try { result = await response.json(); } catch (error) { result = {}; }
+        if (!response.ok) throw new Error(result.error || ('HTTP ' + response.status));
+        if (result.skipped) {
+          setEventDetailStatus('公司事件分析任务正在后台运行中，请稍后重新点击“分析该股”', 'loading');
+        } else {
+          const analyzed = Number(result.analyzed) || 0;
+          const failed = Number(result.failed) || 0;
+          const errors = Array.isArray(result.errors) ? result.errors : [];
+          if (analyzed > 0) {
+            setEventDetailStatus('该股公司事件分析完成', failed > 0 ? 'error' : 'ok');
+          } else {
+            const message = errors.length
+              ? String(errors[0])
+              : (failed > 0 ? '请稍后重试' : '未找到该自选股');
+            setEventDetailStatus('该股分析失败：' + message, 'error');
+          }
+        }
+        await loadEventBoard(true);
+      } catch (error) {
+        setEventDetailStatus('分析失败：' + error.message, 'error');
+      } finally {
+        eventDetailRunBusy = false;
+        if ($('eventDetailModal') && !$('eventDetailModal').classList.contains('hidden')) {
+          $('eventDetailRun').disabled = false;
+          $('eventDetailRun').textContent = '分析该股';
+        }
+      }
+    }
+
     let currentPage = 'analysis';
     let analysisReady = false;
 
@@ -4222,6 +4861,8 @@
       setLeaderView('list');
       loadWatchlist(true).then(() => load());
       loadLeaders(1);
+      loadEventBoard();
+      startEventAutoRefresh();
     }
 
     function showPage(page, push = false) {
@@ -4333,6 +4974,10 @@
       if (Number.isInteger(id)) selectNote(id);
     });
     document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('eventDetailModal').classList.contains('hidden')) {
+        closeEventDetailModal();
+        return;
+      }
       if (event.key === 'Escape' && !$('watchNoteModal').classList.contains('hidden')) {
         closeWatchNoteModal();
         return;
@@ -4362,6 +5007,17 @@
     $('leadersRefresh').addEventListener('click', () => {
       if (leadersState.view === 'task') loadTask(true);
       else loadLeaders(leadersState.page);
+    });
+    $('eventsRefresh').addEventListener('click', () => loadEventBoard(true));
+    $('eventPollSave').addEventListener('click', saveEventPollSecs);
+    $('eventRunNow').addEventListener('click', runEventAnalysisNow);
+    $('eventPollSecs').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') saveEventPollSecs();
+    });
+    $('eventDetailClose').addEventListener('click', closeEventDetailModal);
+    $('eventDetailRun').addEventListener('click', runEventAnalysisForSymbol);
+    $('eventDetailModal').addEventListener('click', (event) => {
+      if (event.target === $('eventDetailModal')) closeEventDetailModal();
     });
     ['taskMa5', 'taskMa10', 'taskMa20'].forEach((id) => {
       $(id).addEventListener('change', () => {
@@ -4531,7 +5187,10 @@
     $('watchSymbol').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') addWatch();
     });
-    $('watchRefresh').addEventListener('click', () => loadWatchlist(false, true));
+    $('watchRefresh').addEventListener('click', () => {
+      loadWatchlist(false, true);
+      loadEventBoard(true);
+    });
     $('pinLimit').addEventListener('change', savePinLimit);
     $('watchCheckAll').addEventListener('change', (event) => {
       document.querySelectorAll('#watchBody input.watch-select').forEach((input) => {
@@ -4564,6 +5223,11 @@
       if (deleteButton) deleteWatchNote(deleteButton.dataset.deleteNote);
     });
     $('watchBody').addEventListener('click', (event) => {
+      const eventButton = event.target.closest('[data-event-open]');
+      if (eventButton) {
+        openEventDetailModal(eventButton.dataset.eventOpen);
+        return;
+      }
       const pinButton = event.target.closest('button[data-pin]');
       if (pinButton) {
         toggleWatchPin(pinButton.dataset.pin, pinButton.dataset.pinned !== '1');

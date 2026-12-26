@@ -1,5 +1,6 @@
 pub mod alerts;
 pub mod db;
+pub mod events;
 pub mod history;
 pub mod holders;
 pub mod record;

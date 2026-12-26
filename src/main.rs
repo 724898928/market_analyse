@@ -49,13 +49,24 @@ async fn main() {
         .unwrap_or(120);
     let poll_secs = Arc::new(AtomicU64::new(crate::prediction::alerts::get_poll_secs(env_poll_secs)));
     let poll_notify = Arc::new(Notify::new());
+    let env_event_poll_secs = std::env::var("EVENT_POLL_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(crate::prediction::events::EVENT_POLL_SECS_DEFAULT);
+    let event_poll_secs = Arc::new(AtomicU64::new(
+        crate::prediction::events::get_event_poll_secs(env_event_poll_secs),
+    ));
+    let event_poll_notify = Arc::new(Notify::new());
 
-    let monitor_state = AppState {
+    let state = AppState {
         http: http.clone(),
         alerts: alerts.clone(),
         poll_secs: poll_secs.clone(),
         poll_notify: poll_notify.clone(),
+        event_poll_secs: event_poll_secs.clone(),
+        event_poll_notify: event_poll_notify.clone(),
     };
+    let monitor_state = state.clone();
     tokio::spawn(async move {
         api::poll_all(&monitor_state.http, &monitor_state.alerts).await;
         loop {
@@ -72,12 +83,24 @@ async fn main() {
         }
     });
 
-    let app = api::router().with_state(AppState {
-        http,
-        alerts,
-        poll_secs,
-        poll_notify,
+    let event_state = state.clone();
+    tokio::spawn(async move {
+        let _ = crate::prediction::events::run_event_analysis(&event_state.http, None).await;
+        loop {
+            let secs = event_state
+                .event_poll_secs
+                .load(Ordering::Relaxed)
+                .max(1);
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(secs)) => {
+                    let _ = crate::prediction::events::run_event_analysis(&event_state.http, None).await;
+                }
+                _ = event_state.event_poll_notify.notified() => {}
+            }
+        }
     });
+
+    let app = api::router().with_state(state);
 
     let port = std::env::var("PORT")
         .ok()

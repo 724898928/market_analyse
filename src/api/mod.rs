@@ -11,6 +11,7 @@ use tokio::sync::Notify;
 
 mod alerts;
 mod dto;
+mod events;
 mod holders;
 mod market;
 mod notes;
@@ -22,6 +23,7 @@ use alerts::{
     api_alerts, api_alerts_clear, api_alerts_read, api_alerts_stream, api_monitor,
     api_monitor_add, api_monitor_check, api_monitor_poll, api_monitor_remove,
 };
+use events::{api_events, api_events_poll, api_events_run};
 use holders::api_holders;
 use market::{api_kline, api_leaders, api_quote};
 use notes::{
@@ -40,6 +42,8 @@ pub struct AppState {
     pub alerts: AlertHub,
     pub poll_secs: Arc<AtomicU64>,
     pub poll_notify: Arc<Notify>,
+    pub event_poll_secs: Arc<AtomicU64>,
+    pub event_poll_notify: Arc<Notify>,
 }
 
 pub(crate) enum ApiError {
@@ -69,6 +73,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/alerts/read", post(api_alerts_read))
         .route("/api/alerts/clear", post(api_alerts_clear))
         .route("/api/alerts/stream", get(api_alerts_stream))
+        .route("/api/events", get(api_events))
+        .route("/api/events/run", post(api_events_run))
+        .route("/api/events/poll", post(api_events_poll))
         .route("/api/monitor", get(api_monitor))
         .route("/api/monitor/add", post(api_monitor_add))
         .route("/api/monitor/remove", post(api_monitor_remove))

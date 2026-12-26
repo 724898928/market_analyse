@@ -1,5 +1,6 @@
 mod bars;
 mod eastmoney;
+mod events;
 mod holders;
 mod leaders;
 mod symbol;
@@ -9,6 +10,7 @@ mod tonghuashun;
 mod util;
 
 pub(crate) use holders::fetch_eastmoney_holders;
+pub use events::fetch_company_events;
 pub use leaders::fetch_daily_leaders;
 pub use symbol::{canonical_symbol, parse_symbol};
 

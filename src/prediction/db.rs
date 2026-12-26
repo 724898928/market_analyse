@@ -91,7 +91,39 @@ pub fn open_db() -> Result<Connection, String> {
               created_at TEXT NOT NULL
           );
           CREATE INDEX IF NOT EXISTS idx_holder_alerts_created
-              ON holder_alerts(created_at DESC, id DESC);",
+              ON holder_alerts(created_at DESC, id DESC);
+          CREATE TABLE IF NOT EXISTS company_event_analysis (
+              symbol TEXT PRIMARY KEY,
+              name TEXT NOT NULL DEFAULT '',
+              bias TEXT NOT NULL DEFAULT 'pending',
+              score REAL NOT NULL DEFAULT 0,
+              confidence REAL NOT NULL DEFAULT 0,
+              summary TEXT NOT NULL DEFAULT '',
+              event_count INTEGER NOT NULL DEFAULT 0,
+              positive_count INTEGER NOT NULL DEFAULT 0,
+              negative_count INTEGER NOT NULL DEFAULT 0,
+              neutral_count INTEGER NOT NULL DEFAULT 0,
+              latest_event_date TEXT NOT NULL DEFAULT '',
+              analyzed_at TEXT NOT NULL DEFAULT '',
+              last_error TEXT NOT NULL DEFAULT ''
+          );
+          CREATE TABLE IF NOT EXISTS company_events (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              symbol TEXT NOT NULL,
+              event_key TEXT NOT NULL,
+              source TEXT NOT NULL,
+              title TEXT NOT NULL,
+              summary TEXT NOT NULL DEFAULT '',
+              event_date TEXT NOT NULL DEFAULT '',
+              event_type TEXT NOT NULL DEFAULT '',
+              url TEXT NOT NULL DEFAULT '',
+              impact TEXT NOT NULL DEFAULT 'neutral',
+              score REAL NOT NULL DEFAULT 0,
+              reason TEXT NOT NULL DEFAULT '',
+              UNIQUE(symbol, event_key)
+          );
+          CREATE INDEX IF NOT EXISTS idx_company_events_symbol_date
+              ON company_events(symbol, event_date DESC, id DESC);",
     )
     .map_err(|error| error.to_string())?;
     ensure_watchlist_columns(&conn)?;
