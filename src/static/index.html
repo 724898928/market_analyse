@@ -279,6 +279,16 @@
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .modal-head h3 { margin: 0; font-size: 16px; }
+    .watch-note-modal {
+      display: flex; flex-direction: column;
+      width: min(820px, 100%); max-height: 88vh; overflow: hidden;
+    }
+    .watch-note-modal .modal-head { flex-shrink: 0; }
+    #watchNoteStatus { flex-shrink: 0; }
+    .watch-note-scroll {
+      flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px;
+      overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    }
     .watch-note-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 14px; }
     .watch-note-item {
       border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
@@ -291,27 +301,67 @@
     .watch-note-item-title { font-weight: 600; font-size: 13px; }
     .watch-note-item-time { color: var(--muted); font-size: 11px; margin-top: 2px; }
     .watch-note-item-body {
-      white-space: pre-wrap; font-size: 12px; line-height: 1.5; margin-top: 6px;
-      max-height: 160px; overflow: auto;
+      white-space: normal; font-size: 12px; line-height: 1.6; margin-top: 6px;
+      max-height: 200px; overflow: auto; overflow-wrap: anywhere;
     }
+    .watch-note-item-body h1, .watch-note-item-body h2, .watch-note-item-body h3 {
+      margin: 0.4em 0 0.25em; line-height: 1.4;
+    }
+    .watch-note-item-body ul, .watch-note-item-body ol { padding-left: 20px; margin: 4px 0; }
+    .watch-note-item-body blockquote {
+      margin: 6px 0; padding: 4px 10px;
+      border-left: 3px solid var(--accent); color: var(--muted);
+    }
+    .watch-note-item-body pre {
+      padding: 8px; overflow-x: auto; border-radius: 6px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .watch-note-item-body img {
+      display: block; max-width: 100%; height: auto;
+      margin: 6px 0; border-radius: 6px;
+    }
+    .watch-note-item-body mark { color: inherit; background: #facc15; }
     .watch-note-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 12px 0; }
     .watch-note-form { display: flex; flex-direction: column; gap: 10px; }
-    .watch-note-form textarea {
-      width: 100%; min-height: 88px; resize: vertical;
-      background: #0b1220; color: var(--text); border: 1px solid #273244;
-      border-radius: 8px; padding: 8px 10px; font: inherit; outline: none;
-    }
-    .watch-note-form textarea:focus { border-color: var(--accent); }
+    .watch-note-form > label { width: 100%; }
     .watch-note-form button { align-self: flex-start; }
+    .note-editor-shell.watch-note-editor-shell { flex: none; min-height: 0; }
+    .watch-note-editor-shell .note-toolbar {
+      border-radius: 8px 8px 0 0; padding: 5px 6px; gap: 3px;
+    }
+    .watch-note-editor-shell .note-toolbar button {
+      min-width: 26px; height: 26px; padding: 0 6px; font-size: 11px;
+    }
+    .watch-note-editor-shell .note-toolbar select { height: 26px; font-size: 11px; }
+    .watch-note-editor-shell .note-toolbar .note-color { height: 26px; font-size: 11px; }
+    .watch-note-editor-shell .note-toolbar input[type="color"] { width: 20px; height: 20px; }
+    .watch-note-editor {
+      min-height: 150px; max-height: 280px; padding: 10px 12px;
+      overflow-y: auto; overflow-wrap: anywhere;
+      color: var(--text); font-size: 13px; line-height: 1.75; outline: none;
+    }
+    .watch-note-editor:empty::before {
+      content: attr(data-placeholder);
+      color: #6b7280;
+      pointer-events: none;
+    }
+    .watch-note-editor h1, .watch-note-editor h2, .watch-note-editor h3 {
+      margin: 0.5em 0 0.3em; line-height: 1.4;
+    }
+    .watch-note-editor ul, .watch-note-editor ol { padding-left: 22px; margin: 4px 0; }
+    .watch-note-editor blockquote {
+      margin: 6px 0; padding: 4px 10px;
+      border-left: 3px solid var(--accent); color: var(--muted);
+    }
+    .watch-note-editor img {
+      display: block; max-width: 100%; height: auto;
+      margin: 6px 0; border-radius: 6px;
+    }
     .watch-note-action { height: auto; padding: 2px 8px; font-size: 11px; }
     .watch-note-edit-title { width: 100%; margin-bottom: 8px; }
-    .watch-note-edit-content {
-      width: 100%; min-height: 90px; resize: vertical;
-      background: #0b1220; color: var(--text); border: 1px solid #273244;
-      border-radius: 8px; padding: 8px 10px; font: inherit; outline: none;
-    }
-    .watch-note-edit-content:focus { border-color: var(--accent); }
+    .watch-note-edit-content { width: 100%; }
     .watch-note-edit-actions { display: flex; gap: 8px; margin-top: 8px; }
+    .watch-note-edit-actions button { height: 28px; padding: 0 12px; font-size: 12px; }
     .tt-title { font-weight: 600; margin-bottom: 4px; }
     .tt-row { color: #cbd5e1; font-size: 12px; line-height: 1.6; }
     .leaders-head {
@@ -1348,21 +1398,26 @@
   </main>
 
   <div id="watchNoteModal" class="modal-overlay hidden">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="watchNoteTitle">
+    <div class="modal watch-note-modal" role="dialog" aria-modal="true" aria-labelledby="watchNoteTitle">
       <div class="modal-head">
         <h3 id="watchNoteTitle">股票笔记</h3>
         <button id="watchNoteClose" class="ghost" type="button">关闭</button>
       </div>
       <div id="watchNoteStatus" class="status"></div>
-      <div id="watchNoteList" class="watch-note-list"></div>
-      <div class="watch-note-form">
-        <label>标题（可选）
-          <input id="watchNoteInputTitle" maxlength="120" placeholder="留空则自动生成" autocomplete="off">
-        </label>
-        <label>内容
-          <textarea id="watchNoteInputContent" placeholder="写下这只股票的观察、计划与复盘…"></textarea>
-        </label>
-        <button id="watchNoteAdd" type="button">添加笔记</button>
+      <div class="watch-note-scroll">
+        <div id="watchNoteList" class="watch-note-list"></div>
+        <div class="watch-note-form">
+          <label>标题（可选）
+            <input id="watchNoteInputTitle" maxlength="120" placeholder="留空则自动生成" autocomplete="off">
+          </label>
+          <div class="hint">内容（支持加粗、斜体、下划线、标题、字号、颜色、列表、对齐与图片等样式）</div>
+          <div class="note-editor-shell watch-note-editor-shell">
+            <div id="watchNoteAddToolbar" class="note-toolbar watch-note-toolbar"></div>
+            <div id="watchNoteInputContent" class="watch-note-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="写下这只股票的观察、计划与复盘…"></div>
+          </div>
+          <input id="watchNoteImageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple hidden>
+          <button id="watchNoteAdd" type="button">添加笔记</button>
+        </div>
       </div>
     </div>
   </div>
@@ -3251,6 +3306,8 @@
 
     let watchNoteSymbol = '';
     let watchNoteItems = {};
+    const watchNoteRanges = new WeakMap();
+    let watchNotePendingImageEditor = null;
 
     function setWatchNoteStatus(message, kind = '') {
       const element = $('watchNoteStatus');
@@ -3264,6 +3321,107 @@
       const template = document.createElement('template');
       template.innerHTML = noteContentToHtml(text).replace(/<br\s*\/?>/gi, '\n');
       return (template.content.textContent || '').trim();
+    }
+
+    function isNoteContentEmpty(html) {
+      const safe = sanitizeNoteHtml(html);
+      if (/<img\b/i.test(safe)) return false;
+      const template = document.createElement('template');
+      template.innerHTML = safe;
+      return !((template.content.textContent || '').replace(/\u200b/g, '').trim());
+    }
+
+    function watchNoteToolbarHtml() {
+      return '<button type="button" data-wn-command="bold" title="加粗（Ctrl+B）"><b>B</b></button>' +
+        '<button type="button" data-wn-command="italic" title="斜体（Ctrl+I）"><i>I</i></button>' +
+        '<button type="button" data-wn-command="underline" title="下划线（Ctrl+U）"><u>U</u></button>' +
+        '<button type="button" data-wn-command="strikeThrough" title="删除线"><s>S</s></button>' +
+        '<span class="toolbar-divider"></span>' +
+        '<select class="wn-block" title="段落格式">' +
+          '<option value="p">正文</option>' +
+          '<option value="h2">标题</option>' +
+          '<option value="h3">小标题</option>' +
+          '<option value="blockquote">引用</option>' +
+        '</select>' +
+        '<select class="wn-font-size" title="字号">' +
+          '<option value="">字号</option>' +
+          '<option value="2">小</option>' +
+          '<option value="3">正常</option>' +
+          '<option value="4">中</option>' +
+          '<option value="5">大</option>' +
+          '<option value="6">特大</option>' +
+          '<option value="7">超大</option>' +
+        '</select>' +
+        '<label class="note-color" title="字体颜色">A' +
+          '<input class="wn-color" type="color" value="#e5e7eb">' +
+        '</label>' +
+        '<button type="button" data-wn-image="1" title="插入图片">插入图片</button>' +
+        '<span class="toolbar-divider"></span>' +
+        '<button type="button" data-wn-command="insertUnorderedList" title="无序列表">• 列表</button>' +
+        '<button type="button" data-wn-command="insertOrderedList" title="有序列表">1. 列表</button>' +
+        '<button type="button" data-wn-command="justifyLeft" title="左对齐">左对齐</button>' +
+        '<button type="button" data-wn-command="justifyCenter" title="居中">居中</button>' +
+        '<button type="button" data-wn-command="justifyRight" title="右对齐">右对齐</button>' +
+        '<button type="button" data-wn-command="removeFormat" title="清除格式">清除格式</button>';
+    }
+
+    function watchNoteEditorFromToolbar(toolbar) {
+      if (!toolbar) return null;
+      const shell = toolbar.closest('.watch-note-editor-shell');
+      return shell ? shell.querySelector('.watch-note-editor') : null;
+    }
+
+    function saveWatchNoteRange(editor) {
+      if (!editor) return;
+      const selection = window.getSelection();
+      if (!selection || !selection.rangeCount || !editor.contains(selection.anchorNode)) return;
+      watchNoteRanges.set(editor, selection.getRangeAt(0).cloneRange());
+    }
+
+    function restoreWatchNoteRange(editor) {
+      if (!editor) return;
+      editor.focus();
+      const saved = watchNoteRanges.get(editor);
+      const selection = window.getSelection();
+      if (!saved || !editor.contains(saved.startContainer) || !editor.contains(saved.endContainer)) {
+        placeCaretAtEnd(editor);
+        return;
+      }
+      selection.removeAllRanges();
+      selection.addRange(saved);
+    }
+
+    function execWatchNoteCommand(toolbar, command, value = null) {
+      const editor = watchNoteEditorFromToolbar(toolbar);
+      if (!editor || !document.body.contains(editor)) return;
+      restoreWatchNoteRange(editor);
+      document.execCommand('styleWithCSS', false, true);
+      document.execCommand(command, false, value);
+      saveWatchNoteRange(editor);
+    }
+
+    async function insertWatchNoteImage(file, editor) {
+      if (!editor || !document.body.contains(editor)) return;
+      try {
+        setWatchNoteStatus('正在处理图片…', 'loading');
+        const dataUrl = await prepareNoteImage(file);
+        if (!dataUrl) throw new Error('图片内容为空');
+        if (!editor || !document.body.contains(editor)) return;
+        restoreWatchNoteRange(editor);
+        const alt = escapeHtml(file.name || '笔记图片');
+        document.execCommand('insertHTML', false, '<img src="' + dataUrl + '" alt="' + alt + '">');
+        saveWatchNoteRange(editor);
+        setWatchNoteStatus('图片已插入，保存后生效', 'ok');
+      } catch (error) {
+        setWatchNoteStatus('插入图片失败：' + error.message, 'error');
+      }
+    }
+
+    async function insertWatchNoteImageFiles(files, editor) {
+      for (const file of files) {
+        if (!file || !String(file.type || '').startsWith('image/')) continue;
+        await insertWatchNoteImage(file, editor);
+      }
     }
 
     async function loadWatchNotes() {
@@ -3302,22 +3460,34 @@
       watchNoteSymbol = symbol;
       $('watchNoteTitle').textContent = (name || symbol) + '（' + symbol + '）的笔记';
       $('watchNoteInputTitle').value = '';
-      $('watchNoteInputContent').value = '';
+      const editor = $('watchNoteInputContent');
+      if (!$('watchNoteAddToolbar').innerHTML) {
+        $('watchNoteAddToolbar').innerHTML = watchNoteToolbarHtml();
+      }
+      editor.innerHTML = '';
+      watchNoteRanges.delete(editor);
+      watchNotePendingImageEditor = null;
       setWatchNoteStatus('', '');
       $('watchNoteModal').classList.remove('hidden');
       loadWatchNotes();
-      setTimeout(() => $('watchNoteInputContent').focus(), 0);
+      setTimeout(() => {
+        if ($('watchNoteModal').classList.contains('hidden')) return;
+        editor.focus();
+        placeCaretAtEnd(editor);
+      }, 0);
     }
 
     function closeWatchNoteModal() {
       $('watchNoteModal').classList.add('hidden');
+      watchNotePendingImageEditor = null;
       watchNoteSymbol = '';
     }
 
     async function addWatchNote() {
       if (!watchNoteSymbol) return;
-      const content = $('watchNoteInputContent').value.trim();
-      if (!content) {
+      const editor = $('watchNoteInputContent');
+      const content = sanitizeNoteHtml(editor.innerHTML);
+      if (isNoteContentEmpty(content)) {
         setWatchNoteStatus('请输入笔记内容', 'error');
         return;
       }
@@ -3335,9 +3505,14 @@
         try { note = await response.json(); } catch (error) { note = null; }
         if (!response.ok) throw new Error((note && note.error) || ('HTTP ' + response.status));
         $('watchNoteInputTitle').value = '';
-        $('watchNoteInputContent').value = '';
+        editor.innerHTML = '';
+        watchNoteRanges.delete(editor);
         await loadWatchNotes();
         setWatchNoteStatus('已添加笔记', 'ok');
+        if (!$('watchNoteModal').classList.contains('hidden')) {
+          editor.focus();
+          placeCaretAtEnd(editor);
+        }
       } catch (error) {
         setWatchNoteStatus('添加失败：' + error.message, 'error');
       } finally {
@@ -3353,19 +3528,27 @@
       item.innerHTML =
         '<input class="watch-note-edit-title" maxlength="120" value="' +
           escapeHtml(note.title || '') + '">' +
-        '<textarea class="watch-note-edit-content">' +
-          escapeHtml(noteContentToText(note.content)) + '</textarea>' +
+        '<div class="note-editor-shell watch-note-editor-shell">' +
+          '<div class="note-toolbar watch-note-toolbar">' + watchNoteToolbarHtml() + '</div>' +
+          '<div class="watch-note-edit-content watch-note-editor" contenteditable="true"' +
+            ' role="textbox" aria-multiline="true"' +
+            ' data-placeholder="写下这只股票的观察、计划与复盘…"></div>' +
+        '</div>' +
         '<div class="watch-note-edit-actions">' +
           '<button type="button" class="ghost" data-cancel-note="' + id + '">取消</button>' +
           '<button type="button" data-save-note="' + id + '">保存</button>' +
         '</div>';
-      item.querySelector('.watch-note-edit-content').focus();
+      const editor = item.querySelector('.watch-note-edit-content');
+      editor.innerHTML = noteContentToHtml(note.content);
+      editor.focus();
+      placeCaretAtEnd(editor);
     }
 
     async function saveWatchNote(id, item) {
       const title = item.querySelector('.watch-note-edit-title').value.trim();
-      const content = item.querySelector('.watch-note-edit-content').value.trim();
-      if (!content) {
+      const editor = item.querySelector('.watch-note-edit-content');
+      const content = sanitizeNoteHtml(editor.innerHTML);
+      if (isNoteContentEmpty(content)) {
         setWatchNoteStatus('笔记内容不能为空', 'error');
         return;
       }
@@ -5221,6 +5404,94 @@
       }
       const deleteButton = event.target.closest('button[data-delete-note]');
       if (deleteButton) deleteWatchNote(deleteButton.dataset.deleteNote);
+    });
+    $('watchNoteModal').addEventListener('mousedown', (event) => {
+      const toolbar = event.target.closest('.watch-note-toolbar');
+      if (!toolbar) return;
+      saveWatchNoteRange(watchNoteEditorFromToolbar(toolbar));
+      if (event.target.closest('button')) event.preventDefault();
+    });
+    $('watchNoteModal').addEventListener('click', (event) => {
+      const imageButton = event.target.closest('button[data-wn-image]');
+      if (imageButton) {
+        const editor = watchNoteEditorFromToolbar(imageButton.closest('.watch-note-toolbar'));
+        if (!editor) return;
+        watchNotePendingImageEditor = editor;
+        $('watchNoteImageInput').value = '';
+        $('watchNoteImageInput').click();
+        return;
+      }
+      const commandButton = event.target.closest('button[data-wn-command]');
+      if (!commandButton) return;
+      event.preventDefault();
+      execWatchNoteCommand(
+        commandButton.closest('.watch-note-toolbar'),
+        commandButton.dataset.wnCommand
+      );
+    });
+    $('watchNoteModal').addEventListener('change', (event) => {
+      const toolbar = event.target.closest('.watch-note-toolbar');
+      if (!toolbar) return;
+      if (event.target.matches('input.wn-color')) {
+        execWatchNoteCommand(toolbar, 'foreColor', event.target.value);
+      } else if (event.target.matches('select.wn-block')) {
+        const block = event.target.value;
+        if (block) execWatchNoteCommand(toolbar, 'formatBlock', '<' + block + '>');
+      } else if (event.target.matches('select.wn-font-size')) {
+        const size = event.target.value;
+        if (size) execWatchNoteCommand(toolbar, 'fontSize', size);
+        event.target.value = '';
+      }
+    });
+    $('watchNoteModal').addEventListener('paste', (event) => {
+      const editor = event.target.closest('.watch-note-editor');
+      if (!editor) return;
+      const data = event.clipboardData;
+      if (!data) return;
+      const imageFiles = [];
+      for (const item of Array.from(data.items || [])) {
+        if (item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) imageFiles.push(file);
+        }
+      }
+      if (!imageFiles.length) {
+        for (const file of Array.from(data.files || [])) {
+          if (String(file.type || '').startsWith('image/')) imageFiles.push(file);
+        }
+      }
+      if (imageFiles.length) {
+        event.preventDefault();
+        insertWatchNoteImageFiles(imageFiles, editor);
+        return;
+      }
+      const html = data.getData('text/html');
+      const text = data.getData('text/plain');
+      if (html) {
+        event.preventDefault();
+        document.execCommand('insertHTML', false, sanitizeNoteHtml(html));
+        saveWatchNoteRange(editor);
+      } else if (text) {
+        event.preventDefault();
+        document.execCommand('insertText', false, text);
+        saveWatchNoteRange(editor);
+      }
+    });
+    $('watchNoteImageInput').addEventListener('change', () => {
+      const files = Array.from($('watchNoteImageInput').files || []);
+      $('watchNoteImageInput').value = '';
+      const editor = watchNotePendingImageEditor;
+      watchNotePendingImageEditor = null;
+      if (editor && files.length) insertWatchNoteImageFiles(files, editor);
+    });
+    document.addEventListener('selectionchange', () => {
+      const selection = window.getSelection();
+      if (!selection || !selection.rangeCount) return;
+      const node = selection.anchorNode;
+      if (!node) return;
+      const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      const editor = element && element.closest ? element.closest('.watch-note-editor') : null;
+      if (editor) saveWatchNoteRange(editor);
     });
     $('watchBody').addEventListener('click', (event) => {
       const eventButton = event.target.closest('[data-event-open]');
