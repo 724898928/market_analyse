@@ -74,13 +74,15 @@ pub async fn api_watch_pin(
             )));
         }
     };
-    prediction::set_pin(&symbol, pinned).map(Json).map_err(|error| {
+    let state = prediction::set_pin(&symbol, pinned).map_err(|error| {
         if error.starts_with("最多置顶") || error.contains("不在自选股") {
             ApiError::BadRequest(error)
         } else {
             ApiError::Upstream(error)
         }
-    })
+    })?;
+    let _ = prediction::alerts::sync_watchlist_monitors();
+    Ok(Json(state))
 }
 
 pub async fn api_pin_limit() -> Result<Json<serde_json::Value>, ApiError> {
@@ -95,6 +97,7 @@ pub async fn api_set_pin_limit(
         ApiError::BadRequest("请输入置顶数量".to_string())
     })?;
     let limit = prediction::set_pin_limit(limit).map_err(ApiError::Upstream)?;
+    let _ = prediction::alerts::sync_watchlist_monitors();
     Ok(Json(json!({ "pin_limit": limit })))
 }
 

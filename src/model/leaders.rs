@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use super::DataVerification;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LeaderStock {
     pub code: String,
@@ -44,4 +46,5 @@ pub struct LeaderBoard {
     pub industry: Option<String>,
     pub industries: Vec<IndustryStat>,
     pub items: Vec<LeaderStock>,
+    pub verification: Option<DataVerification>,
 }

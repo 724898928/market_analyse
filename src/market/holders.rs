@@ -1,9 +1,13 @@
 use chrono::Local;
 use serde_json::Value;
 
+use crate::market::cninfo::{self, CninfoHolderReport};
 use crate::market::eastmoney::decode_eastmoney_text;
 use crate::market::util::{fetch_url, value_as_f64, value_as_string};
-use crate::model::{HolderInfo, HolderPoint, HolderReport, HolderRow, SymbolInfo};
+use crate::model::verification::normalize_text;
+use crate::model::{
+    HolderInfo, HolderPoint, HolderReport, HolderRow, SymbolInfo, VerificationBuilder,
+};
 
 const HOLDERS_URL: &str = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 const HOLDERS_ALT_URL: &str = "https://datacenter.eastmoney.com/securities/api/data/v1/get";
@@ -73,11 +77,16 @@ pub(crate) async fn fetch_eastmoney_holders(
     let holders_url = format!("{HOLDERS_URL}?{holders_query}");
     let holdernum_url = format!("{HOLDERNUM_URL}?{holdernum_query}");
     let fflow_url = format!("{FFLOW_URL}?{fflow_query}");
-    let (holders_res, holdernum_res, fflow_res) = tokio::join!(
+    let (holders_res, holdernum_res, fflow_res, cninfo_res) = tokio::join!(
         fetch_eastmoney_data(http, &holders_url),
         fetch_eastmoney_data(http, &holdernum_url),
         fetch_eastmoney_data(http, &fflow_url),
+        cninfo::fetch_cninfo_holder_reports(http, symbol),
     );
+    let (cninfo_reports, cninfo_error) = match cninfo_res {
+        Ok(reports) => (reports, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
 
     let mut rows = rows_of(holders_res.unwrap_or(None));
     if rows.is_empty() {
@@ -97,6 +106,9 @@ pub(crate) async fn fetch_eastmoney_holders(
         }
     }
     if rows.is_empty() {
+        if let Some(info) = build_cninfo_fallback_holders(&cninfo_reports) {
+            return Ok(Some(info));
+        }
         return Err("未获取到十大流通股东数据".to_string());
     }
     let holdernum_rows = holdernum_res.unwrap_or(None);
@@ -104,7 +116,28 @@ pub(crate) async fn fetch_eastmoney_holders(
     let mut reports = build_reports(rows);
     reports.sort_by(|a, b| b.report_date.cmp(&a.report_date));
     if reports.is_empty() {
+        if let Some(info) = build_cninfo_fallback_holders(&cninfo_reports) {
+            return Ok(Some(info));
+        }
         return Err("未获取到十大流通股东数据".to_string());
+    }
+
+    let mut builder = if cninfo_reports.is_empty() {
+        let message = cninfo_error
+            .as_deref()
+            .unwrap_or("巨潮官方股东数据不可用")
+            .to_string();
+        VerificationBuilder::new("东方财富 F10", "巨潮资讯（官方股东数据）", false)
+            .primary(true, "已返回十大流通股东与股东户数")
+            .secondary(false, "官方校验", message)
+    } else {
+        VerificationBuilder::new("巨潮资讯（官方股东数据）", "东方财富 F10", true)
+            .primary(true, "已返回十大流通股东与股东户数")
+            .secondary(true, "交叉校验", "已返回十大流通股东与股东户数")
+    };
+    if !cninfo_reports.is_empty() {
+        builder = apply_cninfo_holder_reports(&mut reports, &cninfo_reports, builder);
+        reports.sort_by(|a, b| b.report_date.cmp(&a.report_date));
     }
 
     let mut holdernums: Vec<(String, f64, Option<f64>)> = rows_of(holdernum_rows)
@@ -129,6 +162,39 @@ pub(crate) async fn fetch_eastmoney_holders(
             (Some(now), Some(prev)) => Some(now - prev),
             _ => None,
         };
+        let mut holder_count = holdernum.map(|item| item.1);
+        let mut holder_count_change = holdernum.and_then(|item| item.2);
+        if let Some(official) = cninfo_reports
+            .iter()
+            .find(|item| item.report_date == report.report_date)
+        {
+            if let Some(count) = official.holder_count {
+                let field = format!("holders.count.{}", report.report_date);
+                let label = format!("{} 股东户数", report.report_date);
+                builder = builder.check_number(
+                    &field,
+                    &label,
+                    Some(count),
+                    holder_count,
+                    0.001,
+                    1.0,
+                );
+                holder_count = Some(count);
+            }
+            if let Some(change) = official.holder_count_change {
+                let field = format!("holders.count_change.{}", report.report_date);
+                let label = format!("{} 股东户数环比(%)", report.report_date);
+                builder = builder.check_number(
+                    &field,
+                    &label,
+                    Some(change),
+                    holder_count_change,
+                    0.005,
+                    0.05,
+                );
+                holder_count_change = Some(change);
+            }
+        }
         report_details.push(HolderReport {
             report_date: report.report_date.clone(),
             notice_date: report.notice_date.clone(),
@@ -137,8 +203,8 @@ pub(crate) async fn fetch_eastmoney_holders(
             top_holder_ratio: report.top_holder_ratio,
             institution_ratio: report.institution_ratio,
             top_holder_type: report.top_holder_type.clone(),
-            holder_count: holdernum.map(|item| item.1),
-            holder_count_change: holdernum.and_then(|item| item.2),
+            holder_count,
+            holder_count_change,
             holders: report.holders.clone(),
         });
     }
@@ -215,32 +281,387 @@ pub(crate) async fn fetch_eastmoney_holders(
         }
     }
 
+    for point in &mut timeline {
+        if let Some(date) = point.report_date.as_deref()
+            && let Some(official) = cninfo_reports
+                .iter()
+                .find(|item| item.report_date == date)
+        {
+            if let Some(count) = official.holder_count {
+                point.holder_count = Some(count);
+            }
+            if let Some(change) = official.holder_count_change {
+                point.holder_count_change = Some(change);
+            }
+        }
+    }
+
     let latest = timeline.last().cloned().unwrap_or_default();
     let latest_report = &reports[0];
+    let latest_holder_count = report_details[0].holder_count;
+    let latest_holder_count_change = report_details[0].holder_count_change;
     let (main_net_inflow, main_net_ratio) = flows
         .last()
         .map(|(_, inflow, ratio)| (Some(*inflow), Some(*ratio)))
         .unwrap_or((latest.main_net_inflow, latest.main_net_ratio));
+    let source = if cninfo_reports.is_empty() {
+        "eastmoney".to_string()
+    } else {
+        "巨潮资讯（官方股东数据）+ 东方财富 F10".to_string()
+    };
 
     Ok(Some(HolderInfo {
         dealer_type: latest.dealer_type,
         dealer_basis: latest.dealer_basis,
         timeline,
         reports: report_details,
-        holding_ratio: latest.holding_ratio,
-        top_holder_ratio: latest.top_holder_ratio,
-        institution_ratio: latest.institution_ratio,
-        top_holder_type: latest.top_holder_type,
-        holder_count: latest.holder_count,
-        holder_count_change: latest.holder_count_change,
+        holding_ratio: latest_report.holding_ratio.or(latest.holding_ratio),
+        top_holder_ratio: latest_report
+            .top_holder_ratio
+            .or(latest.top_holder_ratio),
+        institution_ratio: latest_report
+            .institution_ratio
+            .or(latest.institution_ratio),
+        top_holder_type: latest_report.top_holder_type.clone(),
+        holder_count: latest_holder_count.or(latest.holder_count),
+        holder_count_change: latest_holder_count_change.or(latest.holder_count_change),
         main_net_inflow,
         main_net_ratio,
         report_date: Some(latest_report.report_date.clone()),
         notice_date: latest_report.notice_date.clone(),
         fetched_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
-        source: "eastmoney".to_string(),
+        source,
         holders: latest_report.holders.clone(),
+        verification: Some(builder.finish()),
     }))
+}
+
+fn apply_cninfo_holder_reports(
+    reports: &mut Vec<ReportSnapshot>,
+    official_reports: &[CninfoHolderReport],
+    mut builder: VerificationBuilder,
+) -> VerificationBuilder {
+    let mut matched_dates = 0usize;
+    let mut official_only_dates = 0usize;
+    let mut detailed_done = false;
+    for official in official_reports {
+        let official_rows = official_rows_from(official);
+        if official_rows.is_empty() {
+            continue;
+        }
+        if let Some(index) = reports
+            .iter()
+            .position(|report| report.report_date == official.report_date)
+        {
+            matched_dates += 1;
+            let detail_report = !detailed_done;
+            detailed_done = true;
+            let em_rows = reports[index].holders.clone();
+            let em_holding_ratio = reports[index].holding_ratio;
+            let em_top_holder_ratio = reports[index].top_holder_ratio;
+            if detail_report {
+                for (position, official_row) in official_rows.iter().enumerate() {
+                    let rank = if official_row.rank > 0 {
+                        official_row.rank
+                    } else {
+                        (position + 1) as i64
+                    };
+                    let em_row = em_rows
+                        .iter()
+                        .find(|row| row.rank == rank)
+                        .or_else(|| {
+                            let official_name = normalize_text(&official_row.name);
+                            em_rows
+                                .iter()
+                                .find(|row| normalize_text(&row.name) == official_name)
+                        });
+                    let prefix = format!("{} 第{}大股东", official.report_date, rank);
+                    let name_field = format!("holders.name.{}.{}", official.report_date, rank);
+                    if let Some(em_row) = em_row {
+                        builder = builder.check_text(
+                            &name_field,
+                            &format!("{prefix}名称"),
+                            &official_row.name,
+                            &em_row.name,
+                            false,
+                        );
+                        if let Some(shares) = official_row.shares {
+                            let field = format!("holders.shares.{}.{}", official.report_date, rank);
+                            builder = builder.check_number(
+                                &field,
+                                &format!("{prefix}持股数"),
+                                Some(shares),
+                                em_row.shares,
+                                0.001,
+                                100.0,
+                            );
+                        }
+                        if let Some(ratio) = official_row.ratio {
+                            let field = format!("holders.ratio.{}.{}", official.report_date, rank);
+                            builder = builder.check_number(
+                                &field,
+                                &format!("{prefix}持股比例"),
+                                Some(ratio),
+                                em_row.ratio,
+                                0.005,
+                                0.05,
+                            );
+                        }
+                    } else {
+                        builder = builder.check_text(
+                            &name_field,
+                            &format!("{prefix}名称"),
+                            &official_row.name,
+                            "",
+                            false,
+                        );
+                        if let Some(shares) = official_row.shares {
+                            let field = format!("holders.shares.{}.{}", official.report_date, rank);
+                            builder = builder.check_number(
+                                &field,
+                                &format!("{prefix}持股数"),
+                                Some(shares),
+                                None,
+                                0.001,
+                                100.0,
+                            );
+                        }
+                        if let Some(ratio) = official_row.ratio {
+                            let field = format!("holders.ratio.{}.{}", official.report_date, rank);
+                            builder = builder.check_number(
+                                &field,
+                                &format!("{prefix}持股比例"),
+                                Some(ratio),
+                                None,
+                                0.005,
+                                0.05,
+                            );
+                        }
+                    }
+                }
+                let official_holding_ratio = sum_ratios(&official_rows);
+                if official_holding_ratio.is_some() {
+                    let field = format!("holders.holding_ratio.{}", official.report_date);
+                    builder = builder.check_number(
+                        &field,
+                        &format!("{} 十大流通股东合计持股比例", official.report_date),
+                        official_holding_ratio,
+                        em_holding_ratio,
+                        0.005,
+                        0.05,
+                    );
+                }
+                if let Some(top_ratio) = official_rows.first().and_then(|row| row.ratio) {
+                    let field = format!("holders.top_ratio.{}", official.report_date);
+                    builder = builder.check_number(
+                        &field,
+                        &format!("{} 第一大流通股东持股比例", official.report_date),
+                        Some(top_ratio),
+                        em_top_holder_ratio,
+                        0.005,
+                        0.05,
+                    );
+                }
+            }
+            let merged_rows = merge_holder_rows(&official_rows, &em_rows);
+            reports[index].holders = merged_rows;
+            recompute_snapshot(&mut reports[index]);
+        } else {
+            official_only_dates += 1;
+            let mut snapshot = ReportSnapshot {
+                report_date: official.report_date.clone(),
+                notice_date: None,
+                holding_ratio: None,
+                top_holder_ratio: None,
+                institution_ratio: None,
+                top_holder_type: String::new(),
+                holders: official_rows,
+            };
+            recompute_snapshot(&mut snapshot);
+            reports.push(snapshot);
+        }
+    }
+    reports.sort_by(|a, b| b.report_date.cmp(&a.report_date));
+    if matched_dates == 0 {
+        builder = builder.note("巨潮与东方财富无共同报告期，已补充官方披露报告期");
+    } else {
+        builder = builder.note(format!(
+            "已使用巨潮官方披露覆盖 {matched_dates} 个共同报告期的十大流通股东明细"
+        ));
+        if official_only_dates > 0 {
+            builder = builder.note(format!("另补充 {official_only_dates} 个巨潮独有报告期"));
+        }
+    }
+    builder
+}
+
+fn official_rows_from(report: &CninfoHolderReport) -> Vec<HolderRow> {
+    report
+        .rows
+        .iter()
+        .map(|row| HolderRow {
+            rank: row.rank,
+            name: row.name.clone(),
+            holder_type: row.holder_type.clone(),
+            ratio: row.ratio,
+            shares: row.shares,
+            change: (!row.change.trim().is_empty()).then(|| row.change.clone()),
+        })
+        .collect()
+}
+
+fn merge_holder_rows(official: &[HolderRow], eastmoney: &[HolderRow]) -> Vec<HolderRow> {
+    official
+        .iter()
+        .map(|official_row| {
+            let em_row = eastmoney
+                .iter()
+                .find(|row| row.rank == official_row.rank)
+                .or_else(|| {
+                    let official_name = normalize_text(&official_row.name);
+                    eastmoney
+                        .iter()
+                        .find(|row| normalize_text(&row.name) == official_name)
+                });
+            HolderRow {
+                rank: official_row.rank,
+                name: official_row.name.clone(),
+                holder_type: em_row
+                    .map(|row| row.holder_type.clone())
+                    .filter(|holder_type| !holder_type.trim().is_empty())
+                    .unwrap_or_else(|| official_row.holder_type.clone()),
+                ratio: official_row.ratio.or_else(|| em_row.and_then(|row| row.ratio)),
+                shares: official_row
+                    .shares
+                    .or_else(|| em_row.and_then(|row| row.shares)),
+                change: match &official_row.change {
+                    Some(change) if !change.trim().is_empty() => Some(change.clone()),
+                    _ => em_row.and_then(|row| row.change.clone()),
+                },
+            }
+        })
+        .collect()
+}
+
+fn recompute_snapshot(report: &mut ReportSnapshot) {
+    report.holders.sort_by_key(|row| row.rank);
+    report.holders.truncate(10);
+    report.holding_ratio = sum_ratios(&report.holders);
+    report.top_holder_ratio = report.holders.first().and_then(|row| row.ratio);
+    report.institution_ratio = sum_ratios(
+        &report
+            .holders
+            .iter()
+            .filter(|row| is_institution(&row.holder_type, &row.name))
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    report.top_holder_type = report
+        .holders
+        .first()
+        .map(|row| row.holder_type.clone())
+        .unwrap_or_default();
+}
+
+fn build_cninfo_fallback_holders(
+    official_reports: &[CninfoHolderReport],
+) -> Option<HolderInfo> {
+    let mut snapshots: Vec<ReportSnapshot> = official_reports
+        .iter()
+        .filter(|report| !report.rows.is_empty())
+        .map(|report| {
+            let mut snapshot = ReportSnapshot {
+                report_date: report.report_date.clone(),
+                notice_date: None,
+                holding_ratio: None,
+                top_holder_ratio: None,
+                institution_ratio: None,
+                top_holder_type: String::new(),
+                holders: official_rows_from(report),
+            };
+            recompute_snapshot(&mut snapshot);
+            snapshot
+        })
+        .collect();
+    snapshots.sort_by(|a, b| b.report_date.cmp(&a.report_date));
+    if snapshots.is_empty() {
+        return None;
+    }
+
+    let mut details = Vec::with_capacity(snapshots.len());
+    for (index, report) in snapshots.iter().enumerate() {
+        let official = official_reports
+            .iter()
+            .find(|item| item.report_date == report.report_date);
+        let prev_ratio = snapshots
+            .get(index + 1)
+            .and_then(|older| older.holding_ratio);
+        let ratio_change = match (report.holding_ratio, prev_ratio) {
+            (Some(now), Some(prev)) => Some(now - prev),
+            _ => None,
+        };
+        details.push(HolderReport {
+            report_date: report.report_date.clone(),
+            notice_date: None,
+            holding_ratio: report.holding_ratio,
+            holding_ratio_change: ratio_change,
+            top_holder_ratio: report.top_holder_ratio,
+            institution_ratio: report.institution_ratio,
+            top_holder_type: report.top_holder_type.clone(),
+            holder_count: official.and_then(|item| item.holder_count),
+            holder_count_change: official.and_then(|item| item.holder_count_change),
+            holders: report.holders.clone(),
+        });
+    }
+
+    let mut timeline = Vec::with_capacity(snapshots.len());
+    for report in snapshots.iter().rev() {
+        let official = official_reports
+            .iter()
+            .find(|item| item.report_date == report.report_date);
+        let holdernum = official.and_then(|item| {
+            item.holder_count
+                .map(|count| (report.report_date.clone(), count, item.holder_count_change))
+        });
+        let ratio_change = ratio_change_for(&report.report_date, &snapshots);
+        timeline.push(make_point(
+            report.report_date.clone(),
+            Some(report),
+            holdernum.as_ref(),
+            None,
+            None,
+            ratio_change,
+        ));
+    }
+    let latest = timeline.last().cloned().unwrap_or_default();
+    let latest_report = &snapshots[0];
+    let latest_holder_count = details[0].holder_count;
+    let latest_holder_count_change = details[0].holder_count_change;
+    let builder = VerificationBuilder::new("巨潮资讯（官方股东数据）", "东方财富 F10", true)
+        .primary(true, "已返回十大流通股东与股东户数")
+        .secondary(false, "交叉校验", "东方财富股东数据不可用")
+        .fallback("东方财富股东数据不可用，已降级至巨潮资讯官方股东数据");
+
+    Some(HolderInfo {
+        dealer_type: latest.dealer_type,
+        dealer_basis: latest.dealer_basis,
+        timeline,
+        reports: details,
+        holding_ratio: latest_report.holding_ratio,
+        top_holder_ratio: latest_report.top_holder_ratio,
+        institution_ratio: latest_report.institution_ratio,
+        top_holder_type: latest_report.top_holder_type.clone(),
+        holder_count: latest_holder_count,
+        holder_count_change: latest_holder_count_change,
+        main_net_inflow: None,
+        main_net_ratio: None,
+        report_date: Some(latest_report.report_date.clone()),
+        notice_date: None,
+        fetched_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        source: "巨潮资讯（官方股东数据）".to_string(),
+        holders: latest_report.holders.clone(),
+        verification: Some(builder.finish()),
+    })
 }
 
 fn short_date(value: String) -> Option<String> {
@@ -602,5 +1023,80 @@ mod tests {
         let new = report_at(&reports, "2026-11-15").unwrap();
         assert_eq!(old.holding_ratio, Some(5.0));
         assert_eq!(new.holding_ratio, Some(30.0));
+    }
+
+    #[test]
+    fn prefers_cninfo_holder_rows_and_compares_metrics() {
+        let mut reports = build_reports(vec![serde_json::json!({
+            "END_DATE": "2026-09-30 00:00:00",
+            "UPDATE_DATE": "2026-10-31 00:00:00",
+            "HOLDER_RANK": 1,
+            "HOLDER_NAME": "东方财富口径股东",
+            "HOLDER_NEWTYPE": "其他",
+            "FREE_HOLDNUM_RATIO": 30.0,
+            "HOLD_NUM": 1000.0,
+            "HOLD_NUM_CHANGE": "不变"
+        })]);
+        let official = vec![CninfoHolderReport {
+            report_date: "2026-09-30".to_string(),
+            holder_count: Some(100000.0),
+            holder_count_change: Some(-5.0),
+            rows: vec![crate::market::cninfo::CninfoHolderRow {
+                rank: 1,
+                name: "官方口径股东".to_string(),
+                shares: Some(2000.0),
+                ratio: Some(40.0),
+                holder_type: "流通A股".to_string(),
+                change: "未变".to_string(),
+            }],
+        }];
+        let builder = VerificationBuilder::new("巨潮资讯（官方股东数据）", "东方财富 F10", true);
+        let _builder = apply_cninfo_holder_reports(&mut reports, &official, builder);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].holders[0].name, "官方口径股东");
+        assert_eq!(reports[0].holders[0].holder_type, "其他");
+        assert_eq!(reports[0].holders[0].ratio, Some(40.0));
+        assert_eq!(reports[0].holding_ratio, Some(40.0));
+
+        let verification = _builder.finish();
+        assert!(
+            verification
+                .checks
+                .iter()
+                .any(|check| check.field == "holders.name.2026-09-30.1"
+                    && check.status == "mismatch")
+        );
+        assert!(
+            verification
+                .checks
+                .iter()
+                .any(|check| check.field == "holders.shares.2026-09-30.1"
+                    && check.status == "mismatch")
+        );
+    }
+
+    #[test]
+    fn builds_cninfo_fallback_when_eastmoney_is_unavailable() {
+        let official = vec![CninfoHolderReport {
+            report_date: "2026-09-30".to_string(),
+            holder_count: Some(100000.0),
+            holder_count_change: Some(-5.0),
+            rows: vec![crate::market::cninfo::CninfoHolderRow {
+                rank: 1,
+                name: "中国贵州茅台酒厂(集团)有限责任公司".to_string(),
+                shares: Some(681_282_900.0),
+                ratio: Some(54.5),
+                holder_type: "流通A股".to_string(),
+                change: "未变".to_string(),
+            }],
+        }];
+        let info = build_cninfo_fallback_holders(&official).expect("fallback info");
+        assert_eq!(info.source, "巨潮资讯（官方股东数据）");
+        assert_eq!(info.holder_count, Some(100000.0));
+        assert_eq!(info.top_holder_ratio, Some(54.5));
+        assert_eq!(info.reports.len(), 1);
+        assert_eq!(info.timeline.len(), 1);
+        let verification = info.verification.expect("verification");
+        assert_eq!(verification.status, "fallback");
     }
 }

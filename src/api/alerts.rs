@@ -123,6 +123,11 @@ pub struct PollQuery {
     pub secs: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ScopeQuery {
+    pub scope: Option<String>,
+}
+
 pub async fn api_monitor_poll(
     State(state): State<AppState>,
     Query(query): Query<PollQuery>,
@@ -145,6 +150,20 @@ pub async fn api_monitor_poll(
     Ok(Json(
         serde_json::json!({ "ok": true, "poll_secs": saved }),
     ))
+}
+
+pub async fn api_monitor_scope(
+    State(state): State<AppState>,
+    Query(query): Query<ScopeQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let raw = query.scope.unwrap_or_default();
+    if prediction::alerts::parse_monitor_scope(&raw).is_none() || raw.trim().is_empty() {
+        return Err(ApiError::BadRequest("监控范围无效（可用 all / pinned）".to_string()));
+    }
+    let saved = prediction::alerts::save_monitor_scope(&raw).map_err(ApiError::Upstream)?;
+    let _ = prediction::alerts::sync_watchlist_monitors();
+    state.poll_notify.notify_one();
+    Ok(Json(serde_json::json!({ "ok": true, "scope": saved })))
 }
 
 pub async fn api_monitor_add(

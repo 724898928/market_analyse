@@ -45,7 +45,7 @@ pub async fn api_kline(
 
     let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
-    let (adjust_applied, adjust_note) = effective_adjust(symbol_info.market, period, adjust);
+    let (adjust_applied, adjust_note) = effective_adjust(symbol_info.market, period, adjust, source);
     let (data, holder) = tokio::join!(
         fetch_market_data(
             &state.http,
@@ -78,16 +78,28 @@ pub async fn api_kline(
         data.bars,
         data.quote,
         holder,
+        data.verification,
     )
     .map(Json)
 }
 
-fn effective_adjust(market: Market, period: Period, requested: u8) -> (u8, Option<String>) {
-    if market == Market::AShare && !period.is_intraday() {
-        return (requested, None);
-    }
+fn effective_adjust(
+    market: Market,
+    period: Period,
+    requested: u8,
+    source: DataSource,
+) -> (u8, Option<String>) {
     if requested == 0 {
         return (0, None);
+    }
+    if market == Market::AShare && !period.is_intraday() {
+        if source == DataSource::Sina {
+            return (
+                0,
+                Some("新浪财经仅提供不复权数据，已按不复权处理".to_string()),
+            );
+        }
+        return (requested, None);
     }
     if period.is_intraday() {
         (0, Some("分钟K线仅提供不复权数据".to_string()))
@@ -143,6 +155,7 @@ fn build_response(
     bars: Vec<KlineBar>,
     quote: Option<Quote>,
     holder: Option<HolderInfo>,
+    verification: Option<crate::model::DataVerification>,
 ) -> Result<KlineResponse, ApiError> {
     if bars.len() < 3 {
         return Err(ApiError::Upstream(
@@ -255,5 +268,6 @@ fn build_response(
         chip,
         quote,
         holder,
+        verification,
     })
 }

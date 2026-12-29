@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::DataVerification;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HolderRow {
     pub rank: i64,
@@ -61,6 +63,8 @@ pub struct HolderInfo {
     pub fetched_at: String,
     pub source: String,
     pub holders: Vec<HolderRow>,
+    #[serde(default)]
+    pub verification: Option<DataVerification>,
 }
 
 impl HolderInfo {

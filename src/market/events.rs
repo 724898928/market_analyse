@@ -2,7 +2,9 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
 use reqwest::header::REFERER;
 use serde_json::{Value, json};
 
+use crate::market::cninfo::{self, CninfoAnnouncements};
 use crate::market::eastmoney::decode_eastmoney_text;
+use crate::model::verification::normalize_text;
 use crate::model::{FetchedEventData, Market, RawEvent, SymbolInfo};
 
 const ANNOUNCEMENT_URL: &str = "https://np-anotice-stock.eastmoney.com/api/security/ann";
@@ -26,13 +28,47 @@ pub async fn fetch_company_events(
     let mut result = FetchedEventData::default();
 
     if symbol_info.market == Market::AShare {
-        match fetch_announcements(http, symbol_info).await {
+        let (cninfo_res, eastmoney_res) = tokio::join!(
+            cninfo::fetch_cninfo_announcements(http, symbol_info, ANNOUNCEMENT_PAGE_SIZE),
+            fetch_announcements(http, symbol_info),
+        );
+        let mut cninfo_events = Vec::new();
+        match cninfo_res {
             Ok(fetched) => {
-                result.resolved_name = fetched.resolved_name;
-                result.events.extend(fetched.events);
+                if fetched.resolved_name.is_some() {
+                    result.resolved_name = fetched.resolved_name.clone();
+                }
+                cninfo_events = convert_cninfo_announcements(fetched);
+            }
+            Err(error) => result.errors.push(format!("巨潮公告：{error}")),
+        }
+        let mut eastmoney_events = Vec::new();
+        let mut eastmoney_name = None;
+        match eastmoney_res {
+            Ok(fetched) => {
+                eastmoney_name = fetched.resolved_name;
+                eastmoney_events = fetched.events;
             }
             Err(error) => result.errors.push(format!("公告：{error}")),
         }
+        let name_hint = result
+            .resolved_name
+            .clone()
+            .or_else(|| eastmoney_name.clone())
+            .or_else(|| {
+                watch_name
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+            });
+        if result.resolved_name.is_none() {
+            result.resolved_name = eastmoney_name;
+        }
+        result.events.extend(merge_announcement_events(
+            cninfo_events,
+            eastmoney_events,
+            name_hint.as_deref(),
+        ));
     }
 
     let keyword = result
@@ -52,6 +88,82 @@ pub async fn fetch_company_events(
     }
 
     result
+}
+
+fn convert_cninfo_announcements(fetched: CninfoAnnouncements) -> Vec<RawEvent> {
+    fetched
+        .items
+        .into_iter()
+        .map(|item| RawEvent {
+            source: "巨潮公告",
+            title: item.title,
+            summary: item.summary,
+            event_date: cninfo::announcement_time_text(item.time_ms),
+            url: item.url,
+            event_key: format!("cninfo:{}", item.id),
+        })
+        .collect()
+}
+
+fn merge_announcement_events(
+    cninfo_events: Vec<RawEvent>,
+    eastmoney_events: Vec<RawEvent>,
+    company_name: Option<&str>,
+) -> Vec<RawEvent> {
+    if cninfo_events.is_empty() {
+        return eastmoney_events;
+    }
+    let mut keys: Vec<(String, String)> = cninfo_events
+        .iter()
+        .map(|event| announcement_match_key(event, company_name))
+        .collect();
+    let mut merged = cninfo_events;
+    for event in eastmoney_events {
+        let key = announcement_match_key(&event, company_name);
+        if keys.contains(&key) {
+            continue;
+        }
+        keys.push(key);
+        merged.push(event);
+    }
+    merged
+}
+
+fn announcement_match_key(event: &RawEvent, company_name: Option<&str>) -> (String, String) {
+    let date: String = event.event_date.chars().take(10).collect();
+    let title = normalized_announcement_title(&event.title, company_name);
+    (date, title)
+}
+
+fn normalized_announcement_title(title: &str, company_name: Option<&str>) -> String {
+    let mut text = title.trim();
+    if let Some(name) = company_name.map(str::trim).filter(|name| !name.is_empty()) {
+        if let Some(rest) = text.strip_prefix(name) {
+            let rest = rest.trim_start_matches(|character: char| {
+                character.is_whitespace()
+                    || matches!(character, ':' | '：' | '-' | '—' | '·')
+            });
+            if !rest.is_empty() {
+                text = rest;
+            }
+        }
+    }
+    if let Some(index) = text
+        .char_indices()
+        .take_while(|(index, _)| *index <= 12)
+        .find_map(|(index, character)| {
+            matches!(character, ':' | '：').then_some(index)
+        })
+    {
+        let prefix = &text[..index];
+        if !prefix.contains("关于") {
+            let rest = text[index..].trim_start_matches([':', '：', ' ', '\u{3000}']);
+            if !rest.is_empty() {
+                text = rest;
+            }
+        }
+    }
+    normalize_text(text)
 }
 
 fn fallback_search_keyword(symbol_info: &SymbolInfo, symbol: &str) -> String {
@@ -542,5 +654,55 @@ mod tests {
         assert_eq!(fallback_search_keyword(&symbol, "hk00700"), "00700");
         let symbol = crate::market::parse_symbol("usAAPL").unwrap();
         assert_eq!(fallback_search_keyword(&symbol, "usAAPL"), "AAPL");
+    }
+
+    #[test]
+    fn merges_cninfo_primary_and_eastmoney_supplements() {
+        let cninfo = vec![RawEvent {
+            source: "巨潮公告",
+            title: "贵州茅台2026年中期权益分派实施公告".to_string(),
+            summary: "巨潮资讯官方公告".to_string(),
+            event_date: "2026-12-12 08:00:00".to_string(),
+            url: "https://static.cninfo.com.cn/finalpage/2026-12-12/1225720858.PDF".to_string(),
+            event_key: "cninfo:1225720858".to_string(),
+        }];
+        let eastmoney = vec![
+            RawEvent {
+                source: "公告",
+                title: "贵州茅台:2026年中期权益分派实施公告".to_string(),
+                summary: "分红".to_string(),
+                event_date: "2026-12-12 00:00:00".to_string(),
+                url: "https://data.eastmoney.com/notices/detail/600519/AN1.html".to_string(),
+                event_key: "ann:AN1".to_string(),
+            },
+            RawEvent {
+                source: "公告",
+                title: "贵州茅台:关于召开2026年第三季度业绩说明会的公告".to_string(),
+                summary: "说明会".to_string(),
+                event_date: "2026-11-03 00:00:00".to_string(),
+                url: "https://data.eastmoney.com/notices/detail/600519/AN2.html".to_string(),
+                event_key: "ann:AN2".to_string(),
+            },
+        ];
+        let merged = merge_announcement_events(cninfo, eastmoney, Some("贵州茅台"));
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].source, "巨潮公告");
+        assert_eq!(merged[1].source, "公告");
+        assert!(merged[1].title.contains("业绩说明会"));
+    }
+
+    #[test]
+    fn falls_back_to_eastmoney_when_cninfo_is_empty() {
+        let eastmoney = vec![RawEvent {
+            source: "公告",
+            title: "某公司:回购公告".to_string(),
+            summary: "回购".to_string(),
+            event_date: "2026-12-12 00:00:00".to_string(),
+            url: String::new(),
+            event_key: "ann:1".to_string(),
+        }];
+        let merged = merge_announcement_events(Vec::new(), eastmoney, Some("某公司"));
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].source, "公告");
     }
 }

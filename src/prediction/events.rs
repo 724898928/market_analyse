@@ -1123,7 +1123,11 @@ fn analyze_events_at(
                 .map(|datetime| (now - datetime).num_days())
                 .unwrap_or(31);
             let recency = recency_weight(days);
-            let source = if event.source == "公告" { 1.2 } else { 1.0 };
+            let source = if event.source == "公告" || event.source == "巨潮公告" {
+                1.2
+            } else {
+                1.0
+            };
             let weight = recency * source;
             weighted_sum += event.score * weight;
             weight_total += weight;

@@ -10,6 +10,7 @@ use serde_json::json;
 use tokio::sync::Notify;
 
 mod alerts;
+mod company;
 mod dto;
 mod events;
 mod holders;
@@ -21,8 +22,9 @@ mod task;
 pub use alerts::{AlertHub, poll_all};
 use alerts::{
     api_alerts, api_alerts_clear, api_alerts_read, api_alerts_stream, api_monitor,
-    api_monitor_add, api_monitor_check, api_monitor_poll, api_monitor_remove,
+    api_monitor_add, api_monitor_check, api_monitor_poll, api_monitor_remove, api_monitor_scope,
 };
+use company::{api_company, api_company_person};
 use events::{api_events, api_events_poll, api_events_run};
 use holders::api_holders;
 use market::{api_kline, api_leaders, api_quote};
@@ -65,9 +67,12 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(index))
         .route("/notes", get(index))
+        .route("/company", get(index))
         .route("/assets/echarts.min.js", get(echarts_js))
         .route("/api/kline", get(api_kline))
         .route("/api/quote", get(api_quote))
+        .route("/api/company", get(api_company))
+        .route("/api/company/person", get(api_company_person))
         .route("/api/holders", get(api_holders))
         .route("/api/alerts", get(api_alerts))
         .route("/api/alerts/read", post(api_alerts_read))
@@ -81,6 +86,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/monitor/remove", post(api_monitor_remove))
         .route("/api/monitor/check", post(api_monitor_check))
         .route("/api/monitor/poll", post(api_monitor_poll))
+        .route("/api/monitor/scope", post(api_monitor_scope))
         .route("/api/leaders", get(api_leaders))
         .route("/api/predictions", get(api_predictions))
         .route("/api/watchlist", get(api_watchlist))

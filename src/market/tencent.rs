@@ -144,7 +144,8 @@ async fn fetch_tencent(
         name,
         bars,
         quote,
-        source: "tencent",
+            source: "tencent",
+            verification: None,
     })
 }
 

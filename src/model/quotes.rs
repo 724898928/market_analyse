@@ -93,6 +93,7 @@ pub enum DataSource {
     Tonghuashun,
     Tencent,
     Eastmoney,
+    Sina,
 }
 
 impl DataSource {
@@ -103,8 +104,9 @@ impl DataSource {
             "ths" => Ok(Self::Tonghuashun),
             "tencent" => Ok(Self::Tencent),
             "eastmoney" => Ok(Self::Eastmoney),
+            "sina" => Ok(Self::Sina),
             other => Err(format!(
-                "不支持的数据源: {other}（可选 auto、ths、tencent、eastmoney）"
+                "不支持的数据源: {other}（可选 auto、ths、tencent、eastmoney、sina）"
             )),
         }
     }
@@ -115,6 +117,7 @@ impl DataSource {
             Self::Tonghuashun => "同花顺",
             Self::Tencent => "腾讯行情",
             Self::Eastmoney => "东方财富备用通道",
+            Self::Sina => "新浪财经",
         }
     }
 }
@@ -167,6 +170,6 @@ mod tests {
             DataSource::parse(Some("eastmoney")).unwrap(),
             DataSource::Eastmoney
         );
-        assert!(DataSource::parse(Some("sina")).is_err());
+        assert_eq!(DataSource::parse(Some("sina")).unwrap(), DataSource::Sina);
     }
 }

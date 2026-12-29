@@ -1,4 +1,4 @@
-use super::Quote;
+use super::{DataVerification, Quote};
 
 #[derive(Debug, Clone)]
 pub struct SymbolInfo {
@@ -32,4 +32,5 @@ pub struct MarketData {
     pub bars: Vec<KlineBar>,
     pub quote: Option<Quote>,
     pub source: &'static str,
+    pub verification: Option<DataVerification>,
 }

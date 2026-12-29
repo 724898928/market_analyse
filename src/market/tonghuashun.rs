@@ -69,6 +69,7 @@ pub(crate) async fn fetch_tonghuashun_market_data(
         bars,
         quote,
         source: "ths",
+        verification: None,
     };
     align_bar_times(&mut data.bars, symbol.market, period, data.quote.as_ref());
     Ok(data)

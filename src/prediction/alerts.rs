@@ -40,6 +40,7 @@ pub struct MonitorState {
     pub items: Vec<MonitorItem>,
     pub poll_secs: u64,
     pub unread: usize,
+    pub scope: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -228,26 +229,79 @@ pub fn remove_monitor(symbol: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn sync_watchlist_monitors() -> Result<(), String> {
+pub const MONITOR_SCOPE_ALL: &str = "all";
+pub const MONITOR_SCOPE_PINNED: &str = "pinned";
+const MONITOR_SCOPE_KEY: &str = "holder_monitor_scope";
+
+pub fn parse_monitor_scope(value: &str) -> Option<&'static str> {
+    match value.trim() {
+        "" | "all" | "watchlist" => Some(MONITOR_SCOPE_ALL),
+        "pinned" | "pinned_watchlist" => Some(MONITOR_SCOPE_PINNED),
+        _ => None,
+    }
+}
+
+pub fn get_monitor_scope() -> String {
+    let Ok(conn) = open_db() else {
+        return MONITOR_SCOPE_ALL.to_string();
+    };
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key=?1",
+            params![MONITOR_SCOPE_KEY],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    stored
+        .as_deref()
+        .and_then(parse_monitor_scope)
+        .unwrap_or(MONITOR_SCOPE_ALL)
+        .to_string()
+}
+
+pub fn save_monitor_scope(scope: &str) -> Result<String, String> {
+    let normalized = parse_monitor_scope(scope)
+        .ok_or_else(|| format!("监控范围无效: {scope}（可用 all / pinned）"))?;
     let conn = open_db()?;
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![MONITOR_SCOPE_KEY, normalized],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(normalized.to_string())
+}
+
+pub fn sync_watchlist_monitors() -> Result<(), String> {
+    let pinned_only = get_monitor_scope() == MONITOR_SCOPE_PINNED;
+    let mut conn = open_db()?;
+    let tx = conn.transaction().map_err(|error| error.to_string())?;
     let items = {
-        let mut statement = conn
-            .prepare("SELECT symbol, name FROM watchlist")
+        let mut statement = tx
+            .prepare("SELECT symbol, name, pinned FROM watchlist")
             .map_err(|error| error.to_string())?;
         statement
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
             })
             .map_err(|error| error.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?
     };
-    for (symbol, name) in items {
+    tx.execute("UPDATE holder_monitor SET enabled=0", [])
+        .map_err(|error| error.to_string())?;
+    for (symbol, name, pinned) in items {
         let canonical = normalize_monitor_symbol(&symbol);
         let watch_name = name.trim();
         let meaningful =
             !watch_name.is_empty() && watch_name != symbol && watch_name != canonical;
-        let existing: Option<String> = conn
+        let existing: Option<String> = tx
             .query_row(
                 "SELECT name FROM holder_monitor WHERE symbol=?1",
                 params![canonical],
@@ -267,13 +321,15 @@ pub fn sync_watchlist_monitors() -> Result<(), String> {
         } else {
             canonical.clone()
         };
-        conn.execute(
-            "INSERT INTO holder_monitor (symbol, name, enabled) VALUES (?1, ?2, 1)
-             ON CONFLICT(symbol) DO UPDATE SET name=excluded.name",
-            params![canonical, final_name],
+        let enabled = if pinned_only && pinned == 0 { 0 } else { 1 };
+        tx.execute(
+            "INSERT INTO holder_monitor (symbol, name, enabled) VALUES (?1, ?2, ?3)
+             ON CONFLICT(symbol) DO UPDATE SET name=excluded.name, enabled=excluded.enabled",
+            params![canonical, final_name, enabled],
         )
         .map_err(|error| error.to_string())?;
     }
+    tx.commit().map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -309,6 +365,7 @@ pub fn list_monitors(poll_secs: u64) -> Result<MonitorState, String> {
         items,
         poll_secs,
         unread: unread as usize,
+        scope: get_monitor_scope(),
     })
 }
 

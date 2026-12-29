@@ -32,6 +32,7 @@ pub(crate) async fn fetch_eastmoney_market_data(
                     bars: kline.bars,
                     quote,
                     source: "eastmoney",
+                    verification: None,
                 });
             }
             Err(error) => last_error = error,

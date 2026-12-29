@@ -1,8 +1,20 @@
+use std::collections::HashMap;
+
 use chrono::{Duration as ChronoDuration, Utc};
+use reqwest::header::{REFERER, USER_AGENT};
 use serde_json::Value;
 
 use crate::market::util::{fetch_url, value_as_f64, value_as_string};
-use crate::model::{IndustryStat, LeaderBoard, LeaderStock};
+use crate::model::verification::{normalize_text, numbers_match};
+use crate::model::{
+    DataVerification, FieldCheck, IndustryStat, LeaderBoard, LeaderStock, VerificationBuilder,
+};
+
+const THS_LIMIT_UP_URL: &str = "https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool";
+const THS_FIELDS: &str =
+    "199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004";
+const THS_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 pub async fn fetch_daily_leaders(
     http: &reqwest::Client,
@@ -19,7 +31,11 @@ pub async fn fetch_daily_leaders(
     for offset in 0..=7 {
         let date = today - ChronoDuration::days(offset);
         let date_text = date.format("%Y%m%d").to_string();
-        let all = fetch_all_leaders_for_date(http, &date_text).await?;
+        let (eastmoney_res, ths_res) = tokio::join!(
+            fetch_all_leaders_for_date(http, &date_text),
+            fetch_ths_leaders_for_date(http, &date_text),
+        );
+        let (all, verification) = resolve_leaders_for_date(&date_text, eastmoney_res, ths_res)?;
         if all.is_empty() {
             if empty_board.is_none() {
                 empty_board = Some(LeaderBoard {
@@ -31,6 +47,7 @@ pub async fn fetch_daily_leaders(
                     industry: industry.map(str::to_string),
                     industries: Vec::new(),
                     items: Vec::new(),
+                    verification,
                 });
             }
             continue;
@@ -62,10 +79,350 @@ pub async fn fetch_daily_leaders(
             industry: industry.map(str::to_string),
             industries,
             items,
+            verification,
         });
     }
 
     Ok(empty_board.expect("至少尝试过一个日期"))
+}
+
+fn resolve_leaders_for_date(
+    date_text: &str,
+    eastmoney_res: Result<Vec<LeaderStock>, String>,
+    ths_res: Result<Vec<LeaderStock>, String>,
+) -> Result<(Vec<LeaderStock>, Option<DataVerification>), String> {
+    match (eastmoney_res, ths_res) {
+        (Ok(eastmoney), Ok(ths)) => {
+            if eastmoney.is_empty() && ths.is_empty() {
+                return Ok((Vec::new(), None));
+            }
+            if eastmoney.is_empty() {
+                let builder = VerificationBuilder::new("同花顺涨停池", "东方财富涨停池", false)
+                    .primary(true, "已返回涨停池数据")
+                    .secondary(false, "原主源", "东方财富涨停池未返回涨停股票")
+                    .fallback("东方财富涨停池未返回数据，已降级至同花顺涨停池")
+                    .note("同花顺未提供行业分类、成交额与炸板次数，相关字段留空；连板口径与东财不完全一致");
+                return Ok((ths, Some(builder.finish())));
+            }
+            let mut builder = VerificationBuilder::new("东方财富涨停池", "同花顺涨停池", false)
+                .primary(true, "已返回涨停池数据");
+            if ths.is_empty() {
+                builder = builder
+                    .secondary(false, "交叉校验", "同花顺涨停池未返回数据")
+                    .note("同花顺涨停池为空，未能交叉校验");
+            } else {
+                builder = builder
+                    .secondary(true, "交叉校验", "已返回涨停池数据");
+                builder = apply_leader_checks(builder, &eastmoney, &ths, date_text);
+            }
+            Ok((eastmoney, Some(builder.finish())))
+        }
+        (Ok(eastmoney), Err(ths_error)) => {
+            if eastmoney.is_empty() {
+                return Ok((Vec::new(), None));
+            }
+            let builder = VerificationBuilder::new("东方财富涨停池", "同花顺涨停池", false)
+                .primary(true, "已返回涨停池数据")
+                .secondary(false, "交叉校验", ths_error)
+                .note("同花顺涨停池不可用，未能交叉校验");
+            Ok((eastmoney, Some(builder.finish())))
+        }
+        (Err(eastmoney_error), Ok(ths)) => {
+            if ths.is_empty() {
+                return Err(format!(
+                    "东方财富涨停池：{eastmoney_error}；同花顺涨停池未返回数据"
+                ));
+            }
+            let builder = VerificationBuilder::new("同花顺涨停池", "东方财富涨停池", false)
+                .primary(true, "已返回涨停池数据")
+                .secondary(false, "原主源", eastmoney_error)
+                .fallback("东方财富涨停池不可用，已降级至同花顺涨停池")
+                .note("同花顺未提供行业分类、成交额与炸板次数，相关字段留空；连板口径与东财不完全一致");
+            Ok((ths, Some(builder.finish())))
+        }
+        (Err(eastmoney_error), Err(ths_error)) => Err(format!(
+            "东方财富涨停池：{eastmoney_error}；同花顺涨停池：{ths_error}"
+        )),
+    }
+}
+
+fn apply_leader_checks(
+    mut builder: VerificationBuilder,
+    eastmoney: &[LeaderStock],
+    ths: &[LeaderStock],
+    date_text: &str,
+) -> VerificationBuilder {
+    builder = builder.check_number(
+        "leaders.count",
+        &format!("{date_text} 涨停池家数"),
+        Some(eastmoney.len() as f64),
+        Some(ths.len() as f64),
+        0.0,
+        0.0,
+    );
+    let ths_by_code: HashMap<&str, &LeaderStock> = ths
+        .iter()
+        .map(|item| (item.code.as_str(), item))
+        .collect();
+    let em_by_code: HashMap<&str, &LeaderStock> = eastmoney
+        .iter()
+        .map(|item| (item.code.as_str(), item))
+        .collect();
+    let common: Vec<(&LeaderStock, &LeaderStock)> = eastmoney
+        .iter()
+        .filter_map(|item| {
+            ths_by_code
+                .get(item.code.as_str())
+                .map(|other| (item, *other))
+        })
+        .collect();
+    let em_only: Vec<&LeaderStock> = eastmoney
+        .iter()
+        .filter(|item| !ths_by_code.contains_key(item.code.as_str()))
+        .collect();
+    let ths_only: Vec<&LeaderStock> = ths
+        .iter()
+        .filter(|item| !em_by_code.contains_key(item.code.as_str()))
+        .collect();
+    if !ths_only.is_empty() {
+        builder = builder.note(format!(
+            "同花顺独有 {} 只未参与逐项比对: {}",
+            ths_only.len(),
+            ths_only
+                .iter()
+                .take(5)
+                .map(|item| format!("{}({})", item.name, item.code))
+                .collect::<Vec<_>>()
+                .join("、")
+        ));
+    }
+    if !em_only.is_empty() {
+        builder = builder.note(format!(
+            "东方财富独有 {} 只未参与逐项比对: {}",
+            em_only.len(),
+            em_only
+                .iter()
+                .take(5)
+                .map(|item| format!("{}({})", item.name, item.code))
+                .collect::<Vec<_>>()
+                .join("、")
+        ));
+    }
+    if common.is_empty() {
+        return builder.note("两源无共同涨停股票，仅核对涨停池家数");
+    }
+
+    let name_mismatches: Vec<String> = common
+        .iter()
+        .filter(|(em, ths)| normalize_text(&em.name) != normalize_text(&ths.name))
+        .map(|(em, ths)| format!("{}({}/{})", em.code, em.name, ths.name))
+        .collect();
+    builder = builder.add_check(FieldCheck {
+        field: "leaders.names".to_string(),
+        label: "股票名称".to_string(),
+        primary: format!("共同 {} 只", common.len()),
+        secondary: format!("{} 只一致", common.len() - name_mismatches.len()),
+        status: if name_mismatches.is_empty() {
+            "match"
+        } else {
+            "mismatch"
+        }
+        .to_string(),
+        detail: if name_mismatches.is_empty() {
+            "两源共同股票名称一致".to_string()
+        } else {
+            format!(
+                "名称差异: {}",
+                name_mismatches.iter().take(3).cloned().collect::<Vec<_>>().join("；")
+            )
+        },
+    });
+
+    let metrics: [(&str, &str, f64, f64, fn(&LeaderStock) -> Option<f64>); 4] = [
+        ("leaders.price", "最新价", 0.002, 0.02, |item| item.price),
+        (
+            "leaders.change_pct",
+            "涨跌幅",
+            0.005,
+            0.05,
+            |item| item.change_pct,
+        ),
+        (
+            "leaders.turnover_rate",
+            "换手率",
+            0.005,
+            0.05,
+            |item| item.turnover_rate,
+        ),
+        (
+            "leaders.float_market_cap",
+            "流通市值",
+            0.002,
+            10_000.0,
+            |item| item.float_market_cap,
+        ),
+    ];
+    for (field, label, rel_tolerance, abs_tolerance, getter) in metrics {
+        let mut compared = 0usize;
+        let mut mismatches = Vec::new();
+        for (em, ths) in &common {
+            if let (Some(primary), Some(secondary)) = (getter(em), getter(ths)) {
+                compared += 1;
+                if !numbers_match(primary, secondary, rel_tolerance, abs_tolerance) {
+                    mismatches.push(format!("{}: {:.4}/{:.4}", em.code, primary, secondary));
+                }
+            }
+        }
+        if compared == 0 {
+            continue;
+        }
+        builder = builder.add_check(FieldCheck {
+            field: field.to_string(),
+            label: label.to_string(),
+            primary: format!("共同 {compared} 只"),
+            secondary: format!("{} 只一致", compared - mismatches.len()),
+            status: if mismatches.is_empty() {
+                "match"
+            } else {
+                "mismatch"
+            }
+            .to_string(),
+            detail: if mismatches.is_empty() {
+                format!(
+                    "{compared} 只共同股票一致，容差 相对{:.2}%/绝对{}",
+                    rel_tolerance * 100.0,
+                    abs_tolerance
+                )
+            } else {
+                format!(
+                    "{compared} 只中 {} 只不一致: {}",
+                    mismatches.len(),
+                    mismatches.iter().take(3).cloned().collect::<Vec<_>>().join("；")
+                )
+            },
+        });
+    }
+    builder.note(
+        "同花顺未提供行业分类与成交额，相关字段保留东方财富数据；两源封单金额统计时点与连板(高连板)口径不同，未直接比对",
+    )
+}
+
+async fn fetch_ths_leaders_for_date(
+    http: &reqwest::Client,
+    date: &str,
+) -> Result<Vec<LeaderStock>, String> {
+    let url = format!(
+        "{THS_LIMIT_UP_URL}?page=1&limit=200&field={THS_FIELDS}\
+         &filter=HS,GEM2STAR&order_field=330324&order_type=0&date={date}"
+    );
+    let response = http
+        .get(&url)
+        .header(USER_AGENT, THS_USER_AGENT)
+        .header(REFERER, "https://data.10jqka.com.cn/")
+        .send()
+        .await
+        .map_err(|error| format!("请求失败: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("返回 HTTP {status}"));
+    }
+    let text = response
+        .text()
+        .await
+        .map_err(|error| format!("读取响应失败: {error}"))?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|error| format!("解析同花顺涨停池失败: {error}"))?;
+    parse_ths_leader_items(&value)
+}
+
+fn parse_ths_leader_items(value: &Value) -> Result<Vec<LeaderStock>, String> {
+    let status = value
+        .get("status_code")
+        .and_then(Value::as_i64)
+        .unwrap_or(-1);
+    if status != 0 {
+        let message = value
+            .get("status_msg")
+            .and_then(Value::as_str)
+            .unwrap_or("未知错误");
+        return Err(format!("同花顺涨停池接口提示 status_code={status}: {message}"));
+    }
+    Ok(value
+        .pointer("/data/info")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(parse_ths_leader_stock).collect())
+        .unwrap_or_default())
+}
+
+fn parse_ths_leader_stock(item: &Value) -> Option<LeaderStock> {
+    let code = item.get("code").and_then(value_as_string)?.trim().to_string();
+    if code.is_empty() {
+        return None;
+    }
+    let market = if code.starts_with('6') { 1 } else { 0 };
+    let high_days = item
+        .get("high_days")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let first_limit_time = item
+        .get("first_limit_up_time")
+        .and_then(value_as_f64)
+        .map(|value| value as i64)
+        .and_then(format_unix_time);
+    let last_limit_time = item
+        .get("last_limit_up_time")
+        .and_then(value_as_f64)
+        .map(|value| value as i64)
+        .and_then(format_unix_time);
+    Some(LeaderStock {
+        symbol: leader_symbol(&code, market),
+        code,
+        name: item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        price: item.get("latest").and_then(value_as_f64),
+        change_pct: item.get("change_rate").and_then(value_as_f64),
+        boards: ths_boards(high_days),
+        first_limit_time,
+        last_limit_time,
+        seal_amount: item.get("order_amount").and_then(value_as_f64),
+        break_count: None,
+        turnover_rate: item.get("turnover_rate").and_then(value_as_f64),
+        amount: None,
+        float_market_cap: item.get("currency_value").and_then(value_as_f64),
+        total_market_cap: None,
+        industry: None,
+        stat_days: None,
+        stat_count: None,
+    })
+}
+
+fn ths_boards(high_days: &str) -> Option<i64> {
+    let text = high_days.trim();
+    if text == "首板" {
+        return Some(1);
+    }
+    if let Some(rest) = text.strip_suffix("连板") {
+        return rest.trim().parse::<i64>().ok();
+    }
+    None
+}
+
+fn format_unix_time(seconds: i64) -> Option<String> {
+    if seconds <= 0 {
+        return None;
+    }
+    chrono::DateTime::from_timestamp(seconds, 0)
+        .map(|datetime| {
+            datetime
+                .with_timezone(&chrono_tz::Asia::Shanghai)
+                .format("%H:%M:%S")
+                .to_string()
+        })
 }
 
 async fn fetch_all_leaders_for_date(
@@ -350,5 +707,100 @@ mod tests {
 
         assert_eq!(format_leader_date("20261126"), "2026-11-26");
         assert_eq!(format_leader_date("unknown"), "unknown");
+    }
+
+    #[test]
+    fn parses_ths_limit_up_items() {
+        let value = json!({
+            "status_code": 0,
+            "data": {
+                "info": [
+                    {
+                        "code": "603976",
+                        "name": "正川股份",
+                        "latest": 22.0,
+                        "change_rate": 10.0,
+                        "turnover_rate": 6.1329,
+                        "currency_value": 3775519600.0,
+                        "order_amount": 1661000.0,
+                        "high_days": "3天2板",
+                        "first_limit_up_time": "1798439175",
+                        "last_limit_up_time": "1798439175"
+                    },
+                    {
+                        "code": "301190",
+                        "name": "善水科技",
+                        "latest": 30.68,
+                        "change_rate": 19.9844,
+                        "turnover_rate": 16.0709,
+                        "currency_value": 5579280700.0,
+                        "order_amount": 1800916.0,
+                        "high_days": "首板",
+                        "first_limit_up_time": "1798440489",
+                        "last_limit_up_time": "1798440489"
+                    }
+                ]
+            }
+        });
+        let items = parse_ths_leader_items(&value).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].symbol, "sh603976");
+        assert_eq!(items[0].name, "正川股份");
+        assert_eq!(items[0].price, Some(22.0));
+        assert_eq!(items[0].boards, None);
+        assert_eq!(items[0].float_market_cap, Some(3775519600.0));
+        assert!(items[0].first_limit_time.is_some());
+        assert_eq!(items[1].symbol, "sz301190");
+        assert_eq!(items[1].boards, Some(1));
+    }
+
+    #[test]
+    fn falls_back_to_ths_when_eastmoney_is_unavailable() {
+        let ths = parse_ths_leader_items(&json!({
+            "status_code": 0,
+            "data": { "info": [{
+                "code": "603976",
+                "name": "正川股份",
+                "latest": 22.0,
+                "change_rate": 10.0,
+                "turnover_rate": 6.1329,
+                "currency_value": 3775519600.0,
+                "high_days": "首板"
+            }] }
+        }))
+        .unwrap();
+        let (items, verification) =
+            resolve_leaders_for_date("20261228", Err("东财不可用".to_string()), Ok(ths)).unwrap();
+        assert_eq!(items.len(), 1);
+        let verification = verification.unwrap();
+        assert_eq!(verification.status, "fallback");
+        assert_eq!(verification.primary_source, "同花顺涨停池");
+    }
+
+    #[test]
+    fn cross_checks_eastmoney_and_ths_leader_fields() {
+        let eastmoney = parse_leader_items(&json!({
+            "rc": 0,
+            "data": { "pool": [{
+                "c": "603976", "m": 0, "n": "正川股份", "p": 22000,
+                "zdp": 10.0, "hs": 6.1329, "ltsz": 3775519638.0, "lbc": 1
+            }] }
+        }))
+        .unwrap();
+        let ths = parse_ths_leader_items(&json!({
+            "status_code": 0,
+            "data": { "info": [{
+                "code": "603976", "name": "正川股份", "latest": 22.0,
+                "change_rate": 10.0, "turnover_rate": 6.1329,
+                "currency_value": 3775519600.0, "high_days": "3天2板"
+            }] }
+        }))
+        .unwrap();
+        let (items, verification) =
+            resolve_leaders_for_date("20261228", Ok(eastmoney), Ok(ths)).unwrap();
+        assert_eq!(items.len(), 1);
+        let verification = verification.unwrap();
+        assert_eq!(verification.status, "verified");
+        assert!(verification.checks.iter().all(|check| check.status != "mismatch"));
     }
 }

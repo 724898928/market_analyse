@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::control::chip::ChipDistribution;
-use crate::model::{HolderInfo, Quote};
+use crate::model::{DataVerification, HolderInfo, Quote};
 
 #[derive(Debug, Deserialize)]
 pub struct KlineQuery {
@@ -29,6 +29,17 @@ pub struct QuoteQuery {
 pub struct HolderQuery {
     pub symbol: Option<String>,
     pub refresh: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompanyQuery {
+    pub symbol: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompanyPersonQuery {
+    pub symbol: Option<String>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +106,7 @@ pub struct KlineResponse {
     pub chip: Option<ChipDistribution>,
     pub quote: Option<Quote>,
     pub holder: Option<HolderInfo>,
+    pub verification: Option<DataVerification>,
 }
 
 #[derive(Serialize)]
