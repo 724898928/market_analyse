@@ -10,11 +10,16 @@ use crate::control::deriv::moving_average;
 use crate::market::{fetch_daily_leaders, fetch_market_bars, parse_symbol};
 use crate::model::{DataSource, KlineBar, Period};
 
+const NEAR_ZERO_RATIO: f64 = 0.001;
+
 #[derive(Serialize)]
 pub struct TaskSignal {
     current: f64,
     predicted: f64,
     direction: String,
+    d1: f64,
+    previous_d1: Option<f64>,
+    neg_to_zero: bool,
 }
 
 #[derive(Serialize)]
@@ -52,6 +57,11 @@ fn task_signal(bars: &[KlineBar], window: usize) -> Option<TaskSignal> {
         return None;
     }
     let change = current - previous;
+    let previous_change = last
+        .checked_sub(2)
+        .and_then(|index| ma[index])
+        .map(|value| previous - value)
+        .filter(|value| value.is_finite());
     let close_change = closes[last] - closes[last - 1];
     let damping = if change * close_change > 0.0 {
         1.0
@@ -65,10 +75,17 @@ fn task_signal(bars: &[KlineBar], window: usize) -> Option<TaskSignal> {
     } else {
         "持平"
     };
+    let near_zero_tolerance = NEAR_ZERO_RATIO * current.abs();
+    let neg_to_zero = previous_change
+        .is_some_and(|value| value < -near_zero_tolerance)
+        && change.abs() <= near_zero_tolerance;
     Some(TaskSignal {
         current,
         predicted: current + change * damping,
         direction: direction.to_string(),
+        d1: change,
+        previous_d1: previous_change,
+        neg_to_zero,
     })
 }
 
@@ -136,4 +153,73 @@ pub async fn api_task(State(state): State<AppState>) -> Result<Json<TaskBoard>, 
         matched: matched.len(),
         items: matched,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bars_from_closes(closes: &[f64]) -> Vec<KlineBar> {
+        closes
+            .iter()
+            .enumerate()
+            .map(|(index, &close)| KlineBar {
+                time_ms: index as i64,
+                label: index.to_string(),
+                open: close,
+                high: close,
+                low: close,
+                close,
+                volume: 0.0,
+                amount: 0.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn detects_d1_from_negative_to_near_zero() {
+        let signal = task_signal(
+            &bars_from_closes(&[10.0, 10.0, 10.0, 10.0, 10.0, 9.0, 8.0, 10.02]),
+            5,
+        )
+        .unwrap();
+        assert!((signal.d1 - 0.004).abs() < 1e-9);
+        assert!((signal.previous_d1.unwrap() + 0.4).abs() < 1e-9);
+        assert!(signal.neg_to_zero);
+        assert_eq!(signal.direction, "上行");
+    }
+
+    #[test]
+    fn rejects_negative_d1_that_is_not_near_zero() {
+        let signal = task_signal(
+            &bars_from_closes(&[10.0, 10.0, 10.0, 10.0, 10.0, 9.0, 8.0, 7.0]),
+            5,
+        )
+        .unwrap();
+        assert!(!signal.neg_to_zero);
+    }
+
+    #[test]
+    fn rejects_near_zero_that_did_not_come_from_negative_d1() {
+        let signal = task_signal(
+            &bars_from_closes(&[10.0, 10.0, 10.0, 10.0, 10.0, 11.0, 12.0, 10.0]),
+            5,
+        )
+        .unwrap();
+        assert!((signal.d1).abs() < 1e-9);
+        assert!(signal.previous_d1.unwrap() > 0.0);
+        assert!(!signal.neg_to_zero);
+    }
+
+    #[test]
+    fn rejects_previous_d1_already_inside_near_zero_band() {
+        let signal = task_signal(
+            &bars_from_closes(&[10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 9.99, 10.0]),
+            5,
+        )
+        .unwrap();
+        assert!(signal.previous_d1.unwrap() < 0.0);
+        assert!(signal.d1.abs() < 1e-9);
+        assert!(!signal.neg_to_zero);
+    }
 }

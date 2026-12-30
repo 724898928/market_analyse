@@ -1433,22 +1433,25 @@
       <div id="leadersTaskWrap" class="leaders-table-wrap hidden">
         <div class="task-toolbar">
           <div class="task-filters">
-            <label>MA5 <select id="taskMa5" title="MA5 方向筛选">
+            <label>MA5 <select id="taskMa5" title="MA5 方向筛选（负转≈0：前一日一阶导数低于 -0.1%×MA5，当日绝对值不超过 0.1%×MA5）">
               <option value="up" selected>上行</option>
               <option value="down">下行</option>
               <option value="flat">持平</option>
+              <option value="neg_to_zero">负转≈0</option>
               <option value="any">不限</option>
             </select></label>
-            <label>MA10 <select id="taskMa10" title="MA10 方向筛选">
+            <label>MA10 <select id="taskMa10" title="MA10 方向筛选（负转≈0：前一日一阶导数低于 -0.1%×MA10，当日绝对值不超过 0.1%×MA10）">
               <option value="up">上行</option>
               <option value="down" selected>下行</option>
               <option value="flat">持平</option>
+              <option value="neg_to_zero">负转≈0</option>
               <option value="any">不限</option>
             </select></label>
-            <label>MA20 <select id="taskMa20" title="MA20 方向筛选">
+            <label>MA20 <select id="taskMa20" title="MA20 方向筛选（负转≈0：前一日一阶导数低于 -0.1%×MA20，当日绝对值不超过 0.1%×MA20）">
               <option value="up">上行</option>
               <option value="down" selected>下行</option>
               <option value="flat">持平</option>
+              <option value="neg_to_zero">负转≈0</option>
               <option value="any">不限</option>
             </select></label>
             <select id="taskPageSize" title="任务筛选每页数量">
@@ -5216,7 +5219,9 @@
       }
     }
 
-    const TASK_DIRECTIONS = { up: '上行', down: '下行', flat: '持平', any: '不限' };
+    const TASK_DIRECTIONS = {
+      up: '上行', down: '下行', flat: '持平', neg_to_zero: '负转≈0', any: '不限',
+    };
 
     function taskFilter() {
       return {
@@ -5234,7 +5239,9 @@
 
     function taskMatches(signal, value) {
       if (!value || value === 'any') return true;
-      return !!signal && signal.direction === TASK_DIRECTIONS[value];
+      if (!signal) return false;
+      if (value === 'neg_to_zero') return signal.neg_to_zero === true;
+      return signal.direction === TASK_DIRECTIONS[value];
     }
 
     function filterTaskItems() {
@@ -5304,8 +5311,11 @@
       if (!signal) return '-';
       const className = signal.direction === '上行' ? 'forecast-up' :
         (signal.direction === '下行' ? 'forecast-down' : 'forecast-flat');
-      return '<span class="task-signal ' + className + '">' + escapeHtml(signal.direction) +
-        ' ' + fmtPrice(signal.predicted) + '</span>';
+      const d1Title = '前一日一阶导数 ' + escapeHtml(fmtDerivative(signal.previous_d1)) +
+        '，当日一阶导数 ' + escapeHtml(fmtDerivative(signal.d1)) +
+        '（负转≈0 阈值：±0.1%×均线）';
+      return '<span class="task-signal ' + className + '" title="' + d1Title + '">' +
+        escapeHtml(signal.direction) + ' ' + fmtPrice(signal.predicted) + '</span>';
     }
 
     function renderTask() {
