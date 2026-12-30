@@ -26,11 +26,17 @@ const noteCountText = computed(() => {
   const pinned = notes.items.filter((note) => note.pinned).length
   return '共 ' + notes.items.length + ' 篇 · 置顶 ' + pinned + ' / ' + notes.pinLimit
 })
+function noteSymbolLabel(note) {
+  if (!note || !note.symbol) return ''
+  const name = String(note.symbol_name || '').trim()
+  return name && name !== note.symbol ? note.symbol + ' ' + name : note.symbol
+}
+
 const viewMeta = computed(() => {
   const note = currentNote.value
   if (!note) return ''
   let text = '创建于 ' + fmtNoteTime(note.created_at) + ' · 更新于 ' + fmtNoteTime(note.updated_at)
-  if (note.symbol) text += ' · 关联 ' + note.symbol
+  if (note.symbol) text += ' · 关联 ' + noteSymbolLabel(note)
   return text
 })
 
@@ -80,7 +86,7 @@ onMounted(() => {
                   :class="{ pinned: note.pinned, active: note.id === notes.currentId }"
                   @click="onNoteClick(note.id)"
                 >
-                  <span class="note-item-title">{{ note.title || '未命名笔记' }} <span v-if="note.symbol" class="tag">{{ note.symbol }}</span></span>
+                  <span class="note-item-title">{{ note.title || '未命名笔记' }} <span v-if="note.symbol" class="tag">{{ noteSymbolLabel(note) }}</span></span>
                   <span class="note-item-preview">{{ note.preview }}</span>
                   <span class="note-item-time">{{ fmtNoteTime(note.updated_at) }}</span>
                 </button>

@@ -107,7 +107,7 @@ async function handlePinLimit(event) {
 }
 
 function handleNote(item) {
-  openWatchNotes(item.symbol)
+  openWatchNotes(item.symbol, item.name || '')
 }
 
 function handleRowClick(item) {

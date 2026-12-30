@@ -17,7 +17,11 @@ const newContent = ref('')
 const adding = ref(false)
 const contentInput = ref(null)
 
-const modalTitle = () => (watchNotes.symbol ? `${watchNotes.symbol} 的笔记` : '股票笔记')
+const modalTitle = () => {
+  if (!watchNotes.symbol) return '股票笔记'
+  const name = watchNotes.name ? `${watchNotes.name}（${watchNotes.symbol}）` : watchNotes.symbol
+  return `${name} 的笔记`
+}
 
 function onKeydown(event) {
   if (event.key === 'Escape' && watchNotes.visible) closeWatchNotes()

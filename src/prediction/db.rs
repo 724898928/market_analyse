@@ -63,7 +63,8 @@ pub fn open_db() -> Result<Connection, String> {
               updated_at TEXT NOT NULL,
               pinned INTEGER NOT NULL DEFAULT 0,
               pin_order INTEGER NOT NULL DEFAULT 0,
-              symbol TEXT NOT NULL DEFAULT ''
+              symbol TEXT NOT NULL DEFAULT '',
+              symbol_name TEXT NOT NULL DEFAULT ''
           );
           CREATE TABLE IF NOT EXISTS holder_cache (
               symbol TEXT PRIMARY KEY,
@@ -187,6 +188,13 @@ fn ensure_note_columns(conn: &Connection) -> Result<(), String> {
     if !columns.iter().any(|column| column == "symbol") {
         conn.execute(
             "ALTER TABLE notes ADD COLUMN symbol TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    if !columns.iter().any(|column| column == "symbol_name") {
+        conn.execute(
+            "ALTER TABLE notes ADD COLUMN symbol_name TEXT NOT NULL DEFAULT ''",
             [],
         )
         .map_err(|error| error.to_string())?;
@@ -548,6 +556,7 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert!(columns.iter().any(|column| column == "symbol"));
+        assert!(columns.iter().any(|column| column == "symbol_name"));
         drop(statement);
         drop(conn);
         let _ = std::fs::remove_file(&path);

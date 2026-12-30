@@ -46,6 +46,7 @@ fn decompress_content(content: &str) -> String {
 pub struct Note {
     pub id: i64,
     pub symbol: String,
+    pub symbol_name: String,
     pub title: String,
     pub content: String,
     pub created_at: String,
@@ -74,6 +75,8 @@ pub struct NoteInput {
     pub content: String,
     #[serde(default)]
     pub symbol: Option<String>,
+    #[serde(default, alias = "name")]
+    pub symbol_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,7 +102,7 @@ pub struct NotePinLimitInput {
     pub pin_limit: usize,
 }
 
-fn normalize(input: NoteInput) -> (String, String, String) {
+fn normalize(input: NoteInput) -> (String, String, String, String) {
     let title = input.title.trim();
     let title = if title.is_empty() {
         "未命名笔记".to_string()
@@ -107,7 +110,53 @@ fn normalize(input: NoteInput) -> (String, String, String) {
         title.to_string()
     };
     let symbol = input.symbol.unwrap_or_default().trim().to_string();
-    (symbol, title, input.content)
+    let symbol_name = if symbol.is_empty() {
+        String::new()
+    } else {
+        input
+            .symbol_name
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    (symbol, symbol_name, title, input.content)
+}
+
+fn lookup_local_symbol_name(conn: &Connection, symbol: &str) -> Result<Option<String>, String> {
+    if symbol.trim().is_empty() {
+        return Ok(None);
+    }
+    let name: Option<String> = conn
+        .query_row(
+            "SELECT name FROM watchlist
+             WHERE symbol=?1 AND TRIM(name) != '' AND name != symbol
+             UNION ALL
+             SELECT name FROM holder_monitor
+             WHERE symbol=?1 AND TRIM(name) != '' AND name != symbol
+             LIMIT 1",
+            params![symbol],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    Ok(name
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty()))
+}
+
+fn resolve_symbol_name(
+    conn: &Connection,
+    symbol: &str,
+    provided: &str,
+) -> Result<String, String> {
+    if symbol.is_empty() {
+        return Ok(String::new());
+    }
+    let provided = provided.trim();
+    if !provided.is_empty() {
+        return Ok(provided.to_string());
+    }
+    Ok(lookup_local_symbol_name(conn, symbol)?.unwrap_or_default())
 }
 
 fn row_to_note(row: &rusqlite::Row<'_>) -> Result<Note, rusqlite::Error> {
@@ -120,12 +169,13 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> Result<Note, rusqlite::Error> {
         pinned: row.get::<_, i64>(5)? != 0,
         pin_order: row.get(6)?,
         symbol: row.get(7)?,
+        symbol_name: row.get(8)?,
     })
 }
 
 fn get(conn: &Connection, id: i64) -> Result<Option<Note>, String> {
     conn.query_row(
-        "SELECT id, title, content, created_at, updated_at, pinned, pin_order, symbol
+        "SELECT id, title, content, created_at, updated_at, pinned, pin_order, symbol, symbol_name
          FROM notes WHERE id=?1",
         params![id],
         row_to_note,
@@ -227,17 +277,32 @@ pub fn list(symbol_filter: Option<&str>) -> Result<NoteList, String> {
     let filter = symbol_filter.unwrap_or("").trim();
     let mut statement = conn
         .prepare(
-            "SELECT id, title, content, created_at, updated_at, pinned, pin_order, symbol
+            "SELECT id, title, content, created_at, updated_at, pinned, pin_order, symbol, symbol_name
              FROM notes
              WHERE ?1 = '' OR symbol = ?1
              ORDER BY pinned DESC, pin_order ASC, updated_at DESC, id DESC",
         )
         .map_err(|error| error.to_string())?;
-    let items = statement
+    let mut items = statement
         .query_map(params![filter], row_to_note)
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
+    drop(statement);
+
+    for note in &mut items {
+        if note.symbol.is_empty() || !note.symbol_name.trim().is_empty() {
+            continue;
+        }
+        if let Some(name) = lookup_local_symbol_name(&conn, &note.symbol)? {
+            conn.execute(
+                "UPDATE notes SET symbol_name=?1 WHERE id=?2 AND TRIM(symbol_name) = ''",
+                params![name, note.id],
+            )
+            .map_err(|error| error.to_string())?;
+            note.symbol_name = name;
+        }
+    }
 
     Ok(NoteList {
         items,
@@ -246,24 +311,26 @@ pub fn list(symbol_filter: Option<&str>) -> Result<NoteList, String> {
 }
 
 pub fn add(input: NoteInput) -> Result<Note, String> {
-    let (symbol, title, content) = normalize(input);
+    let (symbol, symbol_name, title, content) = normalize(input);
     let content = compress_content(&content)?;
     let now = Utc::now().to_rfc3339();
     let conn = open_db()?;
+    let symbol_name = resolve_symbol_name(&conn, &symbol, &symbol_name)?;
     conn.execute(
-        "INSERT INTO notes (title, content, created_at, updated_at, symbol)
-         VALUES (?1, ?2, ?3, ?3, ?4)",
-        params![title, content, now, symbol],
+        "INSERT INTO notes (title, content, created_at, updated_at, symbol, symbol_name)
+         VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+        params![title, content, now, symbol, symbol_name],
     )
     .map_err(|error| error.to_string())?;
     get(&conn, conn.last_insert_rowid())?.ok_or_else(|| "保存笔记失败".to_string())
 }
 
 pub fn update(input: NoteUpdate) -> Result<Option<Note>, String> {
-    let (_, title, content) = normalize(NoteInput {
+    let (_, _, title, content) = normalize(NoteInput {
         title: input.title,
         content: input.content,
         symbol: None,
+        symbol_name: None,
     });
     let content = compress_content(&content)?;
     let now = Utc::now().to_rfc3339();
@@ -289,12 +356,14 @@ mod tests {
 
     #[test]
     fn normalizes_symbol_and_title() {
-        let (symbol, title, content) = normalize(NoteInput {
+        let (symbol, symbol_name, title, content) = normalize(NoteInput {
             title: "  ".to_string(),
             content: "正文".to_string(),
             symbol: Some(" sh600000 ".to_string()),
+            symbol_name: Some(" 浦发银行 ".to_string()),
         });
         assert_eq!(symbol, "sh600000");
+        assert_eq!(symbol_name, "浦发银行");
         assert_eq!(title, "未命名笔记");
         assert_eq!(content, "正文");
     }

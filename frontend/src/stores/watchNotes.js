@@ -4,6 +4,7 @@ import { api } from '../api/client'
 export const watchNotes = reactive({
   visible: false,
   symbol: '',
+  name: '',
   title: '',
   items: [],
   status: '',
@@ -33,8 +34,9 @@ export async function loadWatchNotes() {
   }
 }
 
-export async function openWatchNotes(symbol) {
+export async function openWatchNotes(symbol, name = '') {
   watchNotes.symbol = symbol
+  watchNotes.name = String(name || '').trim()
   watchNotes.visible = true
   watchNotes.editingId = null
   watchNotes.editTitle = ''
@@ -45,12 +47,13 @@ export async function openWatchNotes(symbol) {
 
 export function closeWatchNotes() {
   watchNotes.visible = false
+  watchNotes.name = ''
 }
 
 export async function addWatchNote(title, content) {
   if (!watchNotes.symbol) return false
   try {
-    await api.addNote({ title, content, symbol: watchNotes.symbol })
+    await api.addNote({ title, content, symbol: watchNotes.symbol, symbol_name: watchNotes.name })
     await loadWatchNotes()
     setWatchNoteStatus('已添加笔记', 'ok')
     return true

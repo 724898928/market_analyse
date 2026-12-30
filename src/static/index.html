@@ -848,6 +848,14 @@
     .note-view-actions { display: flex; flex-shrink: 0; gap: 10px; }
     .note-view-actions button { height: 32px; padding: 0 14px; font-size: 12px; }
     .note-view-meta { font-size: 12px; }
+    .note-symbol-link { cursor: pointer; }
+    .note-item .note-symbol-link:hover { background: rgba(59, 130, 246, 0.25); color: #bfdbfe; }
+    button.note-symbol-link {
+      height: auto; padding: 0; border: 0; border-radius: 0; background: transparent;
+      color: #93c5fd; font: inherit; font-weight: 600; text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    button.note-symbol-link:hover { color: #bfdbfe; background: transparent; filter: none; }
     .note-view-content {
       flex: 1;
       min-height: 380px;
@@ -3697,12 +3705,7 @@
     }
 
     function jumpToSymbolQuery(symbol) {
-      const input = $('symbol');
-      if (!symbol || !input) return;
-      input.value = symbol;
-      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      load(symbol);
-      setTimeout(() => input.focus({ preventScroll: true }), 150);
+      openSymbolPage(symbol);
     }
 
     function showAlertToast(alert) {
@@ -3996,6 +3999,7 @@
     }
 
     let watchNoteSymbol = '';
+    let watchNoteName = '';
     let watchNoteItems = {};
     const watchNoteRanges = new WeakMap();
     let watchNotePendingImageEditor = null;
@@ -4149,7 +4153,8 @@
 
     function openWatchNoteModal(symbol, name) {
       watchNoteSymbol = symbol;
-      $('watchNoteTitle').textContent = (name || symbol) + '（' + symbol + '）的笔记';
+      watchNoteName = String(name || '').trim();
+      $('watchNoteTitle').textContent = (watchNoteName || symbol) + '（' + symbol + '）的笔记';
       $('watchNoteInputTitle').value = '';
       const editor = $('watchNoteInputContent');
       if (!$('watchNoteAddToolbar').innerHTML) {
@@ -4172,6 +4177,7 @@
       $('watchNoteModal').classList.add('hidden');
       watchNotePendingImageEditor = null;
       watchNoteSymbol = '';
+      watchNoteName = '';
     }
 
     async function addWatchNote() {
@@ -4190,7 +4196,7 @@
         const response = await fetch('/api/notes/add', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, content, symbol: watchNoteSymbol }),
+          body: JSON.stringify({ title, content, symbol: watchNoteSymbol, symbol_name: watchNoteName }),
         });
         let note;
         try { note = await response.json(); } catch (error) { note = null; }
@@ -4393,6 +4399,8 @@
       dirty: false,
       busy: false,
     };
+    const noteSymbolNames = {};
+    const noteSymbolNamePending = new Set();
     let noteSavedRange = null;
 
     function fmtNoteTime(value, withSeconds = false) {
@@ -4409,6 +4417,47 @@
 
     function currentNote() {
       return notesState.items.find((note) => note.id === notesState.currentId) || null;
+    }
+
+    function noteSymbolName(note) {
+      if (!note || !note.symbol) return '';
+      const stored = String(note.symbol_name || '').trim();
+      if (stored) return stored;
+      return noteSymbolNames[note.symbol] || '';
+    }
+
+    function noteSymbolLabel(note) {
+      if (!note || !note.symbol) return '';
+      const name = noteSymbolName(note);
+      return name && name !== note.symbol ? note.symbol + ' ' + name : note.symbol;
+    }
+
+    function resolveMissingNoteSymbolNames() {
+      const symbols = new Set();
+      notesState.items.forEach((note) => {
+        if (!note.symbol || noteSymbolName(note) || noteSymbolNamePending.has(note.symbol)) return;
+        symbols.add(note.symbol);
+      });
+      symbols.forEach((symbol) => {
+        noteSymbolNamePending.add(symbol);
+        fetch('/api/quote?symbol=' + encodeURIComponent(symbol))
+          .then((response) => (response.ok ? response.json() : null))
+          .then((quote) => {
+            const name = quote && typeof quote.name === 'string' ? quote.name.trim() : '';
+            if (!name || name === symbol) return;
+            noteSymbolNames[symbol] = name;
+            notesState.items.forEach((note) => {
+              if (note.symbol === symbol && !note.symbol_name) note.symbol_name = name;
+            });
+            renderNoteList();
+            const current = currentNote();
+            if (current && current.symbol === symbol && !$('noteView').classList.contains('hidden')) {
+              showNoteView(current);
+            }
+          })
+          .catch(() => {})
+          .finally(() => noteSymbolNamePending.delete(symbol));
+      });
     }
 
     function setNoteStatus(message, kind = '') {
@@ -4542,7 +4591,8 @@
         const preview = notePreviewText(note.content);
         const pinned = !!note.pinned;
         const symbolTag = note.symbol
-          ? ' <span class="tag">' + escapeHtml(note.symbol) + '</span>'
+          ? ' <span class="tag note-symbol-link" data-note-symbol="' + escapeHtml(note.symbol) +
+            '" title="点击跳转到行情页面并获取该股票信息">' + escapeHtml(noteSymbolLabel(note)) + '</span>'
           : '';
         return '<div class="note-item-wrap">' +
           '<button type="button" class="note-item' + (pinned ? ' pinned' : '') +
@@ -4564,9 +4614,17 @@
       $('noteForm').classList.add('hidden');
       $('noteView').classList.remove('hidden');
       $('noteViewTitle').textContent = note.title || '未命名笔记';
-      $('noteViewMeta').textContent =
-        '创建于 ' + fmtNoteTime(note.created_at) + ' · 更新于 ' + fmtNoteTime(note.updated_at) +
-        (note.symbol ? ' · 关联 ' + note.symbol : '');
+      const noteMeta = '创建于 ' + fmtNoteTime(note.created_at) +
+        ' · 更新于 ' + fmtNoteTime(note.updated_at);
+      if (note.symbol) {
+        $('noteViewMeta').innerHTML = escapeHtml(noteMeta) + ' · 关联 ' +
+          '<button type="button" class="note-symbol-link" data-note-symbol="' +
+          escapeHtml(note.symbol) +
+          '" title="点击跳转到行情页面并获取该股票信息">' +
+          escapeHtml(noteSymbolLabel(note)) + '</button>';
+      } else {
+        $('noteViewMeta').textContent = noteMeta;
+      }
       $('noteViewContent').innerHTML = noteContentToHtml(note.content);
     }
 
@@ -4656,6 +4714,7 @@
         if (document.activeElement !== $('notePinLimit')) $('notePinLimit').value = notesState.pinLimit;
         notesState.loaded = true;
         sortNotes();
+        resolveMissingNoteSymbolNames();
         const target = selectId == null ? notesState.currentId : selectId;
         if (target != null && notesState.items.some((note) => note.id === target)) {
           selectNote(target, true);
@@ -6625,6 +6684,7 @@
 
     let currentPage = 'analysis';
     let analysisReady = false;
+    let pendingAnalysisSymbol = '';
 
     function routePage() {
       const path = location.pathname.replace(/\/+$/, '');
@@ -6639,10 +6699,32 @@
       if (analysisReady) return;
       analysisReady = true;
       setLeaderView('list');
-      loadWatchlist(true).then(() => load());
+      const targetSymbol = pendingAnalysisSymbol;
+      pendingAnalysisSymbol = '';
+      if (targetSymbol) $('symbol').value = targetSymbol;
+      loadWatchlist(!targetSymbol).then(() => {
+        if (targetSymbol) {
+          $('symbol').value = targetSymbol;
+          return load(targetSymbol);
+        }
+        return load();
+      });
       loadLeaders(1);
       loadEventBoard();
       startEventAutoRefresh();
+    }
+
+    function openSymbolPage(symbol) {
+      const value = String(symbol || '').trim();
+      const input = $('symbol');
+      if (!value || !input) return;
+      const ready = analysisReady;
+      input.value = value;
+      if (!ready) pendingAnalysisSymbol = value;
+      showPage('analysis', currentPage !== 'analysis');
+      if (ready) load(value);
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => input.focus({ preventScroll: true }), 150);
     }
 
     function showPage(page, push = false) {
@@ -6752,6 +6834,13 @@
       saveNoteSelection();
     });
     $('noteList').addEventListener('click', (event) => {
+      const symbolLink = event.target.closest('[data-note-symbol]');
+      if (symbolLink) {
+        event.preventDefault();
+        event.stopPropagation();
+        openSymbolPage(symbolLink.dataset.noteSymbol);
+        return;
+      }
       const pin = event.target.closest('button[data-pin-id]');
       if (pin) {
         const id = Number(pin.dataset.pinId);
@@ -6762,6 +6851,20 @@
       if (!item) return;
       const id = Number(item.dataset.noteId);
       if (Number.isInteger(id)) selectNote(id);
+    });
+    $('noteViewMeta').addEventListener('click', (event) => {
+      const symbolLink = event.target.closest('[data-note-symbol]');
+      if (!symbolLink) return;
+      event.preventDefault();
+      openSymbolPage(symbolLink.dataset.noteSymbol);
+    });
+    $('noteList').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const symbolLink = event.target.closest('[data-note-symbol]');
+      if (!symbolLink) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openSymbolPage(symbolLink.dataset.noteSymbol);
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !$('personModal').classList.contains('hidden')) {
