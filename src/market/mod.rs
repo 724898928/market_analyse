@@ -437,7 +437,7 @@ async fn fetch_market_data_inner(
         .await
     };
 
-    match (primary_res, check_res) {
+    let mut result = match (primary_res, check_res) {
         (Ok(mut primary), Ok(mut check)) => {
             if primary.source == check.source {
                 if let Some(alternate) = fetch_alternate_check(
@@ -548,7 +548,20 @@ async fn fetch_market_data_inner(
             primary.verification = Some(builder.finish());
             Ok(primary)
         }
+    };
+
+    if with_quote {
+        if let Ok(data) = &mut result {
+            if let Some(quote) = data.quote.as_mut() {
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(8),
+                    eastmoney::enrich_quote(http, symbol, quote),
+                )
+                .await;
+            }
+        }
     }
+    result
 }
 
 pub async fn fetch_quote(

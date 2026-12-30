@@ -152,10 +152,12 @@ fn quote_from_bar(code: &str, bars: &[KlineBar]) -> Option<Quote> {
         prev_close,
         change,
         change_pct,
-        volume: Some(last.volume),
+        volume: Some(last.volume / 100.0),
         amount: Some(last.amount),
         time: Some(time),
         delayed: false,
+        volume_unit: Some("手".to_string()),
+        ..Quote::default()
     })
 }
 
@@ -170,7 +172,7 @@ async fn fetch_quote(http: &reqwest::Client, code: &str, bars: &[KlineBar]) -> O
     let open = field("7");
     let high = field("8");
     let low = field("9");
-    let volume = field("13");
+    let volume = field("13").map(|value| value / 100.0);
 
     let date = node.get("1").and_then(Value::as_str).unwrap_or("");
     let clock = node.get("dt").and_then(Value::as_str).unwrap_or("");
@@ -213,6 +215,8 @@ async fn fetch_quote(http: &reqwest::Client, code: &str, bars: &[KlineBar]) -> O
         amount: field("19"),
         time,
         delayed: false,
+        volume_unit: Some("手".to_string()),
+        ..Quote::default()
     })
 }
 

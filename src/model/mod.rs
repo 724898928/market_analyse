@@ -16,5 +16,5 @@ pub use events::{
 pub use holders::{HolderInfo, HolderPoint, HolderReport, HolderRow, HolderSummary};
 pub use kline::{KlineBar, KlineData, MarketData, SymbolInfo};
 pub use leaders::{IndustryStat, LeaderBoard, LeaderStock};
-pub use quotes::{DataSource, Market, Period, Quote};
+pub use quotes::{DataSource, Market, Period, Quote, QuoteLevel};
 pub use verification::{DataVerification, FieldCheck, VerificationBuilder};

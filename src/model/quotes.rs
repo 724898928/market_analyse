@@ -122,6 +122,12 @@ impl DataSource {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct QuoteLevel {
+    pub price: Option<f64>,
+    pub volume: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Quote {
     pub name: String,
@@ -137,6 +143,37 @@ pub struct Quote {
     pub amount: Option<f64>,
     pub time: Option<String>,
     pub delayed: bool,
+    pub volume_unit: Option<String>,
+    pub avg_price: Option<f64>,
+    pub turnover_rate: Option<f64>,
+    pub amplitude: Option<f64>,
+    pub volume_ratio: Option<f64>,
+    pub pe_dynamic: Option<f64>,
+    pub pe_static: Option<f64>,
+    pub pe_ttm: Option<f64>,
+    pub pb: Option<f64>,
+    pub total_market_cap: Option<f64>,
+    pub float_market_cap: Option<f64>,
+    pub total_shares: Option<f64>,
+    pub float_shares: Option<f64>,
+    pub limit_up: Option<f64>,
+    pub limit_down: Option<f64>,
+    pub outer_volume: Option<f64>,
+    pub inner_volume: Option<f64>,
+    pub week52_high: Option<f64>,
+    pub week52_low: Option<f64>,
+    pub history_high: Option<f64>,
+    pub history_low: Option<f64>,
+    pub dividend_ttm: Option<f64>,
+    pub dividend_yield_ttm: Option<f64>,
+    pub beta: Option<f64>,
+    pub lot_size: Option<f64>,
+    pub after_hours_volume: Option<f64>,
+    pub after_hours_amount: Option<f64>,
+    pub commission_ratio: Option<f64>,
+    pub commission_diff: Option<f64>,
+    pub bids: Vec<QuoteLevel>,
+    pub asks: Vec<QuoteLevel>,
 }
 
 #[cfg(test)]

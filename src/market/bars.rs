@@ -2,7 +2,7 @@ use chrono::NaiveDateTime;
 use serde_json::{Map, Value};
 
 use crate::market::util::{value_as_f64, value_as_string};
-use crate::model::{KlineBar, Market, Period, Quote};
+use crate::model::{KlineBar, Market, Period, Quote, QuoteLevel};
 
 pub(crate) fn align_bar_times(
     bars: &mut [KlineBar],
@@ -121,16 +121,43 @@ pub(crate) fn parse_tencent_quote(
     let price = quote_array.get(3).and_then(value_as_f64)?;
     let prev_close = quote_array.get(4).and_then(value_as_f64);
     let open = quote_array.get(5).and_then(value_as_f64);
-    let volume = quote_array.get(6).and_then(value_as_f64);
-    let change = quote_array.get(31).and_then(value_as_f64);
-    let change_pct = quote_array.get(32).and_then(value_as_f64);
-    let high = quote_array.get(33).and_then(value_as_f64);
-    let low = quote_array.get(34).and_then(value_as_f64);
-    let mut amount = quote_array.get(37).and_then(value_as_f64);
+    let star_market = market == Market::AShare
+        && (symbol.starts_with("sh688") || symbol.starts_with("sh689"));
+    let volume_divisor = if star_market { 100.0 } else { 1.0 };
+    let volume_at = |index: usize| {
+        quote_array
+            .get(index)
+            .and_then(value_as_f64)
+            .map(|value| value / volume_divisor)
+    };
+    let value_at = |index: usize| quote_array.get(index).and_then(value_as_f64);
+    let positive_at = |index: usize| value_at(index).filter(|value| *value > 0.0);
+    let volume = volume_at(6);
+    let change = value_at(31);
+    let change_pct = value_at(32);
+    let high = value_at(33);
+    let low = value_at(34);
+    let mut amount = value_at(37);
     if market == Market::AShare {
         amount = amount.map(|value| value * 10_000.0);
     }
     let time = quote_array.get(30).and_then(value_as_string);
+    let levels = |start: usize| -> Vec<QuoteLevel> {
+        (0..5)
+            .filter_map(|offset| {
+                let level_price = value_at(start + offset * 2);
+                let level_volume = value_at(start + offset * 2 + 1);
+                if level_price.is_none() && level_volume.is_none() {
+                    None
+                } else {
+                    Some(QuoteLevel {
+                        price: level_price,
+                        volume: level_volume,
+                    })
+                }
+            })
+            .collect()
+    };
 
     Some(Quote {
         name,
@@ -146,6 +173,48 @@ pub(crate) fn parse_tencent_quote(
         amount,
         time,
         delayed,
+        volume_unit: Some(
+            if market == Market::AShare {
+                "手"
+            } else {
+                "股"
+            }
+            .to_string(),
+        ),
+        avg_price: positive_at(51),
+        turnover_rate: value_at(38),
+        amplitude: value_at(43),
+        volume_ratio: value_at(49),
+        pe_dynamic: value_at(52),
+        pe_static: value_at(53),
+        pe_ttm: value_at(39),
+        pb: value_at(46),
+        total_market_cap: value_at(45).map(|value| value * 100_000_000.0),
+        float_market_cap: value_at(44).map(|value| value * 100_000_000.0),
+        total_shares: positive_at(73),
+        float_shares: positive_at(72),
+        limit_up: positive_at(47),
+        limit_down: positive_at(48),
+        outer_volume: volume_at(7),
+        inner_volume: volume_at(8),
+        week52_high: positive_at(67),
+        week52_low: positive_at(68),
+        history_high: None,
+        history_low: None,
+        dividend_ttm: None,
+        dividend_yield_ttm: None,
+        beta: None,
+        lot_size: if market == Market::AShare && !star_market {
+            Some(100.0)
+        } else {
+            None
+        },
+        after_hours_volume: volume_at(59),
+        after_hours_amount: value_at(58).map(|value| value * 10_000.0),
+        commission_ratio: value_at(74),
+        commission_diff: value_at(50),
+        bids: levels(9),
+        asks: levels(19),
     })
 }
 

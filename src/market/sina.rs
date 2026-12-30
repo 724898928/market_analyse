@@ -3,7 +3,7 @@ use serde_json::Value;
 use crate::market::bars::{align_bar_times, clean_bars};
 use crate::market::time::parse_time_ms;
 use crate::market::util::{value_as_f64, value_as_string};
-use crate::model::{KlineBar, Market, MarketData, Period, Quote, SymbolInfo};
+use crate::model::{KlineBar, Market, MarketData, Period, Quote, QuoteLevel, SymbolInfo};
 
 pub(crate) fn supports(symbol: &SymbolInfo, period: Period) -> bool {
     if symbol.market != Market::AShare || period == Period::Min1 {
@@ -216,6 +216,28 @@ fn parse_sina_quote(text: &str, code: &str) -> Result<Quote, String> {
     let change_pct = prev_close
         .filter(|prev| *prev > 0.0)
         .map(|prev| (price - prev) / prev * 100.0);
+    let levels = |start: usize| -> Vec<QuoteLevel> {
+        (0..5)
+            .filter_map(|offset| {
+                let level_volume = parts
+                    .get(start + offset * 2)
+                    .and_then(|value| value.trim().parse::<f64>().ok())
+                    .map(|value| value / 100.0);
+                let level_price = parts
+                    .get(start + offset * 2 + 1)
+                    .and_then(|value| value.trim().parse::<f64>().ok())
+                    .filter(|value| *value > 0.0);
+                if level_price.is_none() && level_volume.is_none() {
+                    None
+                } else {
+                    Some(QuoteLevel {
+                        price: level_price,
+                        volume: level_volume,
+                    })
+                }
+            })
+            .collect()
+    };
     Ok(Quote {
         name,
         code: code
@@ -234,6 +256,10 @@ fn parse_sina_quote(text: &str, code: &str) -> Result<Quote, String> {
         amount,
         time,
         delayed: false,
+        volume_unit: Some("手".to_string()),
+        bids: levels(10),
+        asks: levels(20),
+        ..Quote::default()
     })
 }
 

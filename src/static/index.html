@@ -204,8 +204,18 @@
     .chip-level.dotted .swatch { border-top-style: dotted; }
     .chip-level b { color: var(--text); font-size: 12px; }
     .chip-level .delta { opacity: 0.75; margin-left: 2px; }
-    .quote { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; }
+    .quote { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+    .quote-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; }
     .quote-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+    .quote-name.quote-title-toggle {
+      appearance: none; -webkit-appearance: none;
+      height: auto; padding: 0; background: transparent; border: 0;
+      color: inherit; font-family: inherit; text-align: left; cursor: pointer;
+    }
+    .quote-name.quote-title-toggle:hover { color: #fff; }
+    .quote-name.quote-title-toggle .title-collapse-arrow { margin-right: 0; }
+    .quote-toggle-hint { color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+    .quote-body { display: flex; flex-direction: column; gap: 12px; }
     .tag {
       font-size: 11px;
       color: #93c5fd;
@@ -217,6 +227,44 @@
     }
     .quote-price { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .quote-change { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .quote-status { margin-left: auto; align-self: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .quote-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      column-gap: 28px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 6px;
+    }
+    .quote-metric {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 5px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .quote-metric-label { color: var(--muted); white-space: nowrap; }
+    .quote-metric-value { color: var(--text); text-align: right; }
+    .quote-orderbook {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 28px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 10px;
+    }
+    .quote-book-title { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+    .quote-book-row {
+      display: grid;
+      grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+      padding: 2px 0;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .quote-book-row span:first-child { color: var(--muted); }
+    .quote-book-row span:not(:first-child) { text-align: right; }
     .quote-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 12px; }
     .quote-meta em { font-style: normal; margin-right: 5px; color: #6b7280; }
     .holder-section { flex: 1 1 100%; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px; }
@@ -434,6 +482,16 @@
     .events-toolbar .event-status { margin: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .watch-check { width: 36px; text-align: center !important; }
     .watch-check input { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
+    #watchPanelSection .watch-events-table .watch-check {
+      width: 28px; min-width: 28px; max-width: 28px;
+      padding-left: 4px; padding-right: 4px;
+    }
+    #watchPanelSection .watch-events-table th:nth-child(2),
+    #watchPanelSection .watch-events-table td:nth-child(2) {
+      width: 160px; min-width: 160px;
+    }
+    .watch-code-line { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .watch-code-line .tag { flex: 0 0 auto; white-space: nowrap; }
     .task-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0 10px; }
     .task-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
     .task-filters label { flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
@@ -1178,6 +1236,8 @@
       .person-modal { max-height: 92vh; }
       .header-nav-btn { font-size: 20px; }
       h1 { font-size: 22px; }
+      .quote-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+      .quote-status { margin-left: 0; width: 100%; }
     }
     @media (max-width: 720px) {
       #symbol { width: 100%; }
@@ -1185,6 +1245,7 @@
       #chipChart { flex-basis: 150px; width: 150px; }
       #d1Chart, #d2Chart { height: 280px; }
       .quote-price { font-size: 24px; }
+      .quote-orderbook { grid-template-columns: minmax(0, 1fr); }
       .leaders-actions { width: 100%; justify-content: space-between; }
     }
   </style>
@@ -1465,26 +1526,35 @@
     </section>
 
     <section id="quotePanel" class="panel quote hidden">
-      <div class="quote-name">
-        <span id="qName">-</span>
-        <span id="qCode" class="tag">-</span>
-      </div>
-      <div class="quote-price" id="qPrice">-</div>
-      <div class="quote-change" id="qChange">-</div>
-      <div class="quote-meta" id="qMeta"></div>
-      <div id="holderSection" class="holder-section hidden">
-        <button id="holderToggle" class="holder-toggle" type="button" aria-expanded="true">
-          <span class="holder-toggle-arrow">▾</span>
-          <span>庄家类型</span>
-          <span id="holderToggleKind" class="tag holder-kind"></span>
-          <span id="holderToggleDate" class="holder-toggle-date"></span>
-          <span class="holder-toggle-hint">点击折叠/展开</span>
+      <div class="quote-top">
+        <button id="quotePanelToggle" class="quote-name quote-title-toggle" type="button" aria-expanded="true" aria-controls="quoteBody" title="点击折叠/展开行情详情">
+          <span class="title-collapse-arrow" aria-hidden="true">▾</span>
+          <span id="qName">-</span>
+          <span id="qCode" class="tag">-</span>
+          <span class="quote-toggle-hint">点击折叠/展开</span>
         </button>
-        <div id="holderBody" class="holder-body">
-          <div class="holder-info hidden" id="holderInfo"></div>
-          <div id="holderVerification" class="verification-bar hidden"></div>
-          <div id="holderTimeline" class="holder-timeline hidden"></div>
-          <div id="holderDetail" class="holder-detail hidden"></div>
+        <div class="quote-price" id="qPrice">-</div>
+        <div class="quote-change" id="qChange">-</div>
+        <div class="quote-status" id="qStatus"></div>
+      </div>
+      <div id="quoteBody" class="quote-body">
+        <div class="quote-metrics" id="qMetrics"></div>
+        <div class="quote-orderbook hidden" id="qOrderBook"></div>
+        <div class="quote-meta" id="qMeta"></div>
+        <div id="holderSection" class="holder-section hidden">
+          <button id="holderToggle" class="holder-toggle" type="button" aria-expanded="true">
+            <span class="holder-toggle-arrow">▾</span>
+            <span>庄家类型</span>
+            <span id="holderToggleKind" class="tag holder-kind"></span>
+            <span id="holderToggleDate" class="holder-toggle-date"></span>
+            <span class="holder-toggle-hint">点击折叠/展开</span>
+          </button>
+          <div id="holderBody" class="holder-body">
+            <div class="holder-info hidden" id="holderInfo"></div>
+            <div id="holderVerification" class="verification-bar hidden"></div>
+            <div id="holderTimeline" class="holder-timeline hidden"></div>
+            <div id="holderDetail" class="holder-detail hidden"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1970,6 +2040,91 @@
           ' ' + text.slice(8, 10) + ':' + text.slice(10, 12) + ':' + text.slice(12, 14);
       }
       return text;
+    }
+
+    function fmtQuotePrice(value) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      return fmtPrice(Number(value));
+    }
+
+    function fmtQuoteFixed(value, digits) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      return Number(value).toFixed(digits);
+    }
+
+    function fmtQuotePercent(value, digits = 2) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      return Number(value).toFixed(digits) + '%';
+    }
+
+    function fmtQuoteCompact(value) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      return fmtCompact(Number(value));
+    }
+
+    function fmtQuoteVolume(value, unit) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      return fmtCompact(Number(value)) + (unit || '');
+    }
+
+    function fmtQuotePe(value) {
+      if (value == null || !Number.isFinite(Number(value))) return '—';
+      if (Number(value) <= 0) return '亏损';
+      return Number(value).toFixed(2);
+    }
+
+    function fmtQuoteDividend(value) {
+      if (value == null || !Number.isFinite(Number(value)) || Number(value) <= 0) return '—';
+      return Number(value).toFixed(2);
+    }
+
+    function quoteStatusText(quote) {
+      if (!quote) return '';
+      const digits = String(quote.time || '').replace(/\D/g, '');
+      let minutes = null;
+      if (digits.length >= 12) {
+        const hours = Number(digits.slice(8, 10));
+        const mins = Number(digits.slice(10, 12));
+        if (Number.isFinite(hours) && Number.isFinite(mins)) minutes = hours * 60 + mins;
+      }
+      if (minutes == null) return quote.delayed ? '延迟' : '实时';
+      let status;
+      if (minutes >= 15 * 60) status = '已收盘';
+      else if (minutes > 11 * 60 + 30 && minutes < 13 * 60) status = '午间休市';
+      else if (minutes >= 13 * 60) status = '交易中';
+      else if (minutes >= 9 * 60 + 30) status = '交易中';
+      else status = '未开盘';
+      if (quote.delayed) status += ' · 延迟';
+      if (/^\d{14}$/.test(digits)) {
+        status += ' ' + digits.slice(4, 6) + '/' + digits.slice(6, 8) + ' ' +
+          digits.slice(8, 10) + ':' + digits.slice(10, 12) + ':' + digits.slice(12, 14);
+      }
+      return status;
+    }
+
+    function renderQuoteOrderBook(quote) {
+      const container = $('qOrderBook');
+      const bids = quote && Array.isArray(quote.bids) ? quote.bids : [];
+      const asks = quote && Array.isArray(quote.asks) ? quote.asks : [];
+      if (!bids.length && !asks.length) {
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+      const unit = (quote && quote.volume_unit) || '';
+      const renderSide = (levels, prefix, title) => {
+        const rows = levels.map((level, index) =>
+          '<div class="quote-book-row"><span>' + prefix + (index + 1) + '</span>' +
+          '<span>' + fmtQuotePrice(level.price) + '</span>' +
+          '<span>' + fmtQuoteCompact(level.volume) + '</span></div>'
+        ).join('');
+        return '<div><div class="quote-book-title">' + title +
+          (unit ? '（' + escapeHtml(unit) + '）' : '') + '</div>' + rows + '</div>';
+      };
+      container.innerHTML =
+        renderSide(bids, '买', '买盘') +
+        renderSide(asks, '卖', '卖盘');
+      container.classList.remove('hidden');
     }
 
     function escapeHtml(value) {
@@ -3369,6 +3524,13 @@
         });
       });
       registerCollapsibleTitle({
+        container: '#quotePanel',
+        header: '.quote-top',
+        title: '#quotePanelToggle',
+        bodies: () => [$('quoteBody')],
+        key: 'quotePanelCollapsed',
+      });
+      registerCollapsibleTitle({
         container: '#alertsPanelSection',
         header: 'summary',
         title: '#alertsPanelToggle',
@@ -3796,14 +3958,53 @@
         const pctText = pct == null ? '' : '  ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
         change.textContent = (up ? '+' : '') + fmtPrice(quote.change) + pctText;
       }
+      $('qStatus').textContent = quoteStatusText(quote);
+
+      const unit = (quote && quote.volume_unit) || '';
+      const metrics = quote ? [
+        ['最高', fmtQuotePrice(quote.high)],
+        ['今开', fmtQuotePrice(quote.open)],
+        ['市值', fmtQuoteCompact(quote.total_market_cap)],
+        ['52周最高', fmtQuotePrice(quote.week52_high)],
+        ['最低', fmtQuotePrice(quote.low)],
+        ['昨收', fmtQuotePrice(quote.prev_close)],
+        ['流通值', fmtQuoteCompact(quote.float_market_cap)],
+        ['52周最低', fmtQuotePrice(quote.week52_low)],
+        ['成交量', fmtQuoteVolume(quote.volume, unit)],
+        ['市盈率TTM', fmtQuotePe(quote.pe_ttm)],
+        ['总股本', fmtQuoteCompact(quote.total_shares)],
+        ['历史最高', fmtQuotePrice(quote.history_high), '前复权全历史最高价'],
+        ['成交额', fmtQuoteCompact(quote.amount)],
+        ['市盈率(静)', fmtQuotePe(quote.pe_static)],
+        ['流通股', fmtQuoteCompact(quote.float_shares)],
+        ['历史最低', fmtQuotePrice(quote.history_low), '前复权全历史最低价'],
+        ['内盘', fmtQuoteVolume(quote.inner_volume, unit)],
+        ['市盈率(动)', fmtQuotePe(quote.pe_dynamic)],
+        ['量比', fmtQuoteFixed(quote.volume_ratio, 2)],
+        ['换手率', fmtQuotePercent(quote.turnover_rate)],
+        ['外盘', fmtQuoteVolume(quote.outer_volume, unit)],
+        ['市净率', fmtQuotePrice(quote.pb)],
+        ['振幅', fmtQuotePercent(quote.amplitude)],
+        ['均价', fmtQuotePrice(quote.avg_price)],
+        ['股息TTM', fmtQuoteDividend(quote.dividend_ttm), '近12个月每股税前现金分红'],
+        ['涨停价', fmtQuotePrice(quote.limit_up)],
+        ['委比', fmtQuotePercent(quote.commission_ratio)],
+        ['盘后额', fmtQuoteCompact(quote.after_hours_amount)],
+        ['股息率TTM', fmtQuotePercent(quote.dividend_yield_ttm), '近12个月每股现金分红 / 现价'],
+        ['跌停价', fmtQuotePrice(quote.limit_down)],
+        ['每手', quote.lot_size == null ? '—' : fmtQuoteFixed(quote.lot_size, 0) + '股'],
+        ['盘后量', fmtQuoteVolume(quote.after_hours_volume, unit)],
+        ['Beta', fmtQuoteFixed(quote.beta, 3), '近250个交易日日收益率相对沪深300回归'],
+      ] : [];
+      $('qMetrics').innerHTML = metrics
+        .map(([label, value, title]) =>
+          '<div class="quote-metric"' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' +
+          '<span class="quote-metric-label">' + label + '</span>' +
+          '<span class="quote-metric-value">' + value + '</span></div>'
+        ).join('');
+      renderQuoteOrderBook(quote);
 
       const meta = quote ? [
-        ['今开', fmtPrice(quote.open)],
-        ['最高', fmtPrice(quote.high)],
-        ['最低', fmtPrice(quote.low)],
-        ['昨收', fmtPrice(quote.prev_close)],
-        ['成交量', fmtCompact(quote.volume)],
-        ['成交额', fmtCompact(quote.amount)],
         ['更新', data.fetched_at || fmtQuoteTime(quote.time)],
         ['行情', quote.delayed ? '延迟' : '实时'],
       ] : [['更新', data.fetched_at || '-']];
@@ -5619,8 +5820,9 @@
         return '<tr class="' + (pinned ? 'pinned' : '') + '" data-symbol="' + escapeHtml(item.symbol) + '">' +
           '<td class="watch-check sticky-col"><input type="checkbox" class="watch-select" data-symbol="' +
             escapeHtml(item.symbol) + '" aria-label="选择 ' + escapeHtml(item.symbol) + '"' + checked + '></td>' +
-          '<td class="leader-code sticky-col">' + escapeHtml(item.symbol) +
-            (pinned ? ' <span class="tag">置顶</span>' : '') + nameLine + '</td>' +
+          '<td class="leader-code sticky-col"><span class="watch-code-line">' +
+            escapeHtml(item.symbol) + (pinned ? ' <span class="tag">置顶</span>' : '') +
+            '</span>' + nameLine + '</td>' +
           '<td' + dealerTitle + '>' + escapeHtml(holder.dealer_type || '-') + '</td>' +
           '<td>' + fmtPct(holder.holding_ratio) + '</td>' +
           '<td>' + item.hits + '</td>' +
