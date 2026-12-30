@@ -9,6 +9,8 @@ use axum::{Json, Router};
 use serde_json::json;
 use tokio::sync::Notify;
 
+use crate::market::{ResolvedSymbol, resolve_symbol};
+
 mod alerts;
 mod company;
 mod dto;
@@ -46,6 +48,19 @@ pub struct AppState {
     pub poll_notify: Arc<Notify>,
     pub event_poll_secs: Arc<AtomicU64>,
     pub event_poll_notify: Arc<Notify>,
+}
+
+pub(crate) async fn resolve_symbol_query(
+    state: &AppState,
+    input: &str,
+) -> Result<ResolvedSymbol, ApiError> {
+    resolve_symbol(&state.http, input).await.map_err(|error| {
+        if error.starts_with("未找到") || error.starts_with("请输入") {
+            ApiError::BadRequest(error)
+        } else {
+            ApiError::Upstream(error)
+        }
+    })
 }
 
 pub(crate) enum ApiError {

@@ -51,7 +51,7 @@ async function refresh() {
 async function handleAdd() {
   const symbol = symbolInput.value.trim()
   if (!symbol) {
-    setStatus('请输入要添加的股票代码', 'error')
+    setStatus('请输入要添加的股票名称或代码', 'error')
     return
   }
   const ok = await addWatch(symbol, nameInput.value.trim())
@@ -120,7 +120,7 @@ function handleRowClick(item) {
     <summary class="leaders-head" @click.prevent>
       <h2>自选股</h2>
       <div class="leaders-actions">
-        <input v-model="symbolInput" placeholder="sh600000 / 000001 / hk00700 / usAAPL" autocomplete="off" @keydown.enter="handleAdd">
+        <input v-model="symbolInput" placeholder="贵州茅台 / 600519 / sh600000 / AAPL" autocomplete="off" @keydown.enter="handleAdd">
         <input v-model="nameInput" placeholder="备注名称（可选）" autocomplete="off">
         <label class="pin-limit" title="可置顶的自选股数量">置顶数 <input type="number" min="0" max="50" step="1" :value="watchlist.pinLimit" @change="handlePinLimit"></label>
         <button type="button" @click="handleAdd">添加</button>

@@ -2,10 +2,8 @@ use axum::Json;
 use axum::extract::{Query, State};
 
 use super::dto::{CompanyPersonQuery, CompanyQuery};
-use super::{ApiError, AppState};
-use crate::market::{
-    canonical_symbol, fetch_company_overview, fetch_company_person, parse_symbol,
-};
+use super::{ApiError, AppState, resolve_symbol_query};
+use crate::market::{fetch_company_overview, fetch_company_person, parse_symbol};
 use crate::model::{CompanyOverview, CompanyPerson};
 
 pub async fn api_company(
@@ -18,9 +16,9 @@ pub async fn api_company(
         .trim()
         .to_string();
     if symbol.is_empty() {
-        return Err(ApiError::BadRequest("请输入股票代码".to_string()));
+        return Err(ApiError::BadRequest("请输入股票名称或代码".to_string()));
     }
-    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
+    let symbol = resolve_symbol_query(&state, &symbol).await?.symbol;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     fetch_company_overview(&state.http, &symbol_info, &symbol)
         .await
@@ -38,13 +36,13 @@ pub async fn api_company_person(
         .trim()
         .to_string();
     if symbol.is_empty() {
-        return Err(ApiError::BadRequest("请输入股票代码".to_string()));
+        return Err(ApiError::BadRequest("请输入股票名称或代码".to_string()));
     }
     let name = query.name.unwrap_or_default().trim().to_string();
     if name.is_empty() {
         return Err(ApiError::BadRequest("缺少人员姓名".to_string()));
     }
-    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
+    let symbol = resolve_symbol_query(&state, &symbol).await?.symbol;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     fetch_company_person(&state.http, &symbol_info, &symbol, &name)
         .await

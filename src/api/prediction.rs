@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::ApiError;
 use super::AppState;
+use super::resolve_symbol_query;
 use super::dto::{
     PinLimitInput, PredictionQuery, WatchBatchRemove, WatchPinQuery, WatchQuery, WatchRefreshQuery,
 };
@@ -102,17 +103,23 @@ pub async fn api_set_pin_limit(
 }
 
 pub async fn api_watch_add(
+    State(state): State<AppState>,
     Query(query): Query<WatchQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let symbol = query.symbol.unwrap_or_default().trim().to_string();
     if symbol.is_empty() {
-        return Err(ApiError::BadRequest("请输入股票代码".to_string()));
+        return Err(ApiError::BadRequest("请输入股票名称或代码".to_string()));
     }
-    parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
-    prediction::add_watch(&symbol, query.name.as_deref().unwrap_or(""))
-        .map_err(ApiError::Upstream)?;
+    let resolved = resolve_symbol_query(&state, &symbol).await?;
+    let name = query.name.unwrap_or_default();
+    let name = if name.trim().is_empty() {
+        resolved.name.unwrap_or_default()
+    } else {
+        name.trim().to_string()
+    };
+    prediction::add_watch(&resolved.symbol, &name).map_err(ApiError::Upstream)?;
     let _ = prediction::alerts::sync_watchlist_monitors();
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "ok": true, "symbol": resolved.symbol, "name": name })))
 }
 
 pub async fn api_watch_remove(

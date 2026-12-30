@@ -14,8 +14,8 @@ function changeAuto(event) {
 
 <template>
   <section class="panel controls">
-    <label>股票代码
-      <input v-model="market.controls.symbol" placeholder="sh600000 / 000001 / hk00700 / usAAPL" autocomplete="off" @keydown.enter="emit('load')">
+    <label>股票名称和代码
+      <input v-model="market.controls.symbol" placeholder="贵州茅台 / 600519 / sh600000 / 腾讯控股 / AAPL" autocomplete="off" @keydown.enter="emit('load')">
     </label>
     <label>数据源
       <select v-model="market.controls.source">

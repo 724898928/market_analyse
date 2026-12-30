@@ -46,7 +46,7 @@ export async function loadMarket(symbolOverride) {
   if (market.loading) return
   const symbol = String(symbolOverride ?? market.controls.symbol).trim()
   if (!symbol) {
-    setStatus('请输入股票代码', 'error')
+    setStatus('请输入股票名称或代码', 'error')
     return
   }
   market.controls.symbol = symbol
@@ -64,6 +64,7 @@ export async function loadMarket(symbolOverride) {
     })
     market.data = data
     market.loaded = true
+    if (data.symbol) market.controls.symbol = data.symbol
     const labels = {
       ths: '同花顺行情接口',
       tencent: '腾讯行情接口',

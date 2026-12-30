@@ -5,6 +5,7 @@ mod eastmoney;
 mod events;
 mod holders;
 mod leaders;
+mod search;
 mod sina;
 mod symbol;
 mod tencent;
@@ -16,6 +17,7 @@ pub(crate) use holders::fetch_eastmoney_holders;
 pub use company::{fetch_company_overview, fetch_company_person};
 pub use events::fetch_company_events;
 pub use leaders::fetch_daily_leaders;
+pub use search::{ResolvedSymbol, resolve_symbol};
 pub use symbol::{canonical_symbol, parse_symbol};
 
 use crate::model::{

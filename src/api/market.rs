@@ -5,11 +5,11 @@ use super::dto::{
     BarOut, DerivOut, KlineQuery, KlineResponse, LeadersQuery, QuoteQuery, SeriesOut,
 };
 use super::holders::load_holder_info;
-use super::{ApiError, AppState};
+use super::{ApiError, AppState, resolve_symbol_query};
 use crate::control::chip::{DEFAULT_BINS, chip_distribution};
 use crate::control::deriv::{derivatives_sparse, moving_average as moving_average_series};
 use crate::market::{
-    canonical_symbol, fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol,
+    fetch_daily_leaders, fetch_market_data, fetch_quote, parse_symbol,
 };
 use crate::model::{DataSource, HolderInfo, KlineBar, Market, Period, Quote};
 use crate::prediction;
@@ -24,8 +24,9 @@ pub async fn api_kline(
         .trim()
         .to_string();
     if symbol.is_empty() {
-        return Err(ApiError::BadRequest("请输入股票代码".to_string()));
+        return Err(ApiError::BadRequest("请输入股票名称或代码".to_string()));
     }
+    let symbol = resolve_symbol_query(&state, &symbol).await?.symbol;
     let source = DataSource::parse(query.source.as_deref()).map_err(ApiError::BadRequest)?;
 
     let period =
@@ -43,7 +44,6 @@ pub async fn api_kline(
         ));
     }
 
-    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let (adjust_applied, adjust_note) = effective_adjust(symbol_info.market, period, adjust, source);
     let (data, holder) = tokio::join!(
@@ -118,10 +118,10 @@ pub async fn api_quote(
         .trim()
         .to_string();
     if symbol.is_empty() {
-        return Err(ApiError::BadRequest("请输入股票代码".to_string()));
+        return Err(ApiError::BadRequest("请输入股票名称或代码".to_string()));
     }
+    let symbol = resolve_symbol_query(&state, &symbol).await?.symbol;
     let source = DataSource::parse(query.source.as_deref()).map_err(ApiError::BadRequest)?;
-    let symbol = canonical_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     fetch_quote(&state.http, &symbol_info, source)
         .await
