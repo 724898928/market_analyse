@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::db::open_db;
@@ -62,7 +62,7 @@ pub fn list_alerts(limit: usize) -> Result<AlertList, String> {
     let mut statement = conn
         .prepare(
             "SELECT id, symbol, name, kind, title, detail, before_value, after_value, read, created_at
-             FROM holder_alerts ORDER BY id DESC LIMIT ?1",
+             FROM holder_alerts ORDER BY created_at DESC, id DESC LIMIT ?1",
         )
         .map_err(|error| error.to_string())?;
     let items = statement
@@ -99,41 +99,103 @@ pub fn insert_alert(
     after_value: Option<&str>,
 ) -> Result<AlertItem, String> {
     let conn = open_db()?;
-    let created_at = Utc::now().to_rfc3339();
-    conn.execute(
-        "INSERT INTO holder_alerts
-         (symbol, name, kind, title, detail, before_value, after_value, read, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
-        params![
-            symbol,
-            name,
-            kind,
-            title,
-            detail,
-            before_value,
-            after_value,
-            created_at
-        ],
+    insert_alert_with(
+        &conn,
+        symbol,
+        name,
+        kind,
+        title,
+        detail,
+        before_value,
+        after_value,
     )
-    .map_err(|error| error.to_string())?;
-    let id = conn.last_insert_rowid();
+}
+
+fn insert_alert_with(
+    conn: &Connection,
+    symbol: &str,
+    name: &str,
+    kind: &str,
+    title: &str,
+    detail: &str,
+    before_value: Option<&str>,
+    after_value: Option<&str>,
+) -> Result<AlertItem, String> {
+    let created_at = Utc::now().to_rfc3339();
+    let existing = conn
+        .query_row(
+            "SELECT id, name, before_value, after_value, read
+             FROM holder_alerts
+             WHERE symbol=?1 AND kind=?2 AND title=?3 AND detail=?4
+             ORDER BY id DESC LIMIT 1",
+            params![symbol, kind, title, detail],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    let alert = if let Some((id, existing_name, before, after, read)) = existing {
+        conn.execute(
+            "UPDATE holder_alerts SET created_at=?2 WHERE id=?1",
+            params![id, created_at],
+        )
+        .map_err(|error| error.to_string())?;
+        AlertItem {
+            id,
+            symbol: symbol.to_string(),
+            name: existing_name,
+            kind: kind.to_string(),
+            title: title.to_string(),
+            detail: detail.to_string(),
+            before_value: before,
+            after_value: after,
+            read: read != 0,
+            created_at,
+        }
+    } else {
+        conn.execute(
+            "INSERT INTO holder_alerts
+             (symbol, name, kind, title, detail, before_value, after_value, read, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
+            params![
+                symbol,
+                name,
+                kind,
+                title,
+                detail,
+                before_value,
+                after_value,
+                created_at
+            ],
+        )
+        .map_err(|error| error.to_string())?;
+        let id = conn.last_insert_rowid();
+        AlertItem {
+            id,
+            symbol: symbol.to_string(),
+            name: name.to_string(),
+            kind: kind.to_string(),
+            title: title.to_string(),
+            detail: detail.to_string(),
+            before_value: before_value.map(str::to_string),
+            after_value: after_value.map(str::to_string),
+            read: false,
+            created_at,
+        }
+    };
     conn.execute(
         "UPDATE holder_monitor SET last_alert_at=?2 WHERE symbol=?1",
-        params![symbol, created_at],
+        params![symbol, alert.created_at],
     )
     .map_err(|error| error.to_string())?;
-    Ok(AlertItem {
-        id,
-        symbol: symbol.to_string(),
-        name: name.to_string(),
-        kind: kind.to_string(),
-        title: title.to_string(),
-        detail: detail.to_string(),
-        before_value: before_value.map(str::to_string),
-        after_value: after_value.map(str::to_string),
-        read: false,
-        created_at,
-    })
+    Ok(alert)
 }
 
 pub fn mark_alerts_read(ids: Option<&[i64]>) -> Result<usize, String> {
@@ -417,4 +479,98 @@ pub fn save_poll_secs(secs: u64) -> Result<u64, String> {
     )
     .map_err(|error| error.to_string())?;
     Ok(secs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup(conn: &Connection) {
+        conn.execute_batch(
+            "CREATE TABLE holder_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                before_value TEXT,
+                after_value TEXT,
+                read INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE holder_monitor (
+                symbol TEXT PRIMARY KEY,
+                last_alert_at TEXT
+            );",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn duplicate_alert_only_updates_time() {
+        let conn = Connection::open_in_memory().unwrap();
+        setup(&conn);
+        conn.execute(
+            "INSERT INTO holder_alerts
+             (id, symbol, name, kind, title, detail, before_value, after_value, read, created_at)
+             VALUES (7, 'sh600152', 'Old Name', '新进前十', 'Title', 'Detail', 'before', 'after', 1, '2020-01-01T00:00:00+00:00')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO holder_monitor (symbol, last_alert_at) VALUES ('sh600152', 'old')",
+            [],
+        )
+        .unwrap();
+
+        let alert = insert_alert_with(
+            &conn,
+            "sh600152",
+            "New Name",
+            "新进前十",
+            "Title",
+            "Detail",
+            Some("new before"),
+            Some("new after"),
+        )
+        .unwrap();
+
+        assert_eq!(alert.id, 7);
+        assert_eq!(alert.name, "Old Name");
+        assert_eq!(alert.before_value.as_deref(), Some("before"));
+        assert_eq!(alert.after_value.as_deref(), Some("after"));
+        assert!(alert.read);
+        assert_ne!(alert.created_at, "2020-01-01T00:00:00+00:00");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM holder_alerts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        let last_alert_at: String = conn
+            .query_row(
+                "SELECT last_alert_at FROM holder_monitor WHERE symbol='sh600152'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(last_alert_at, alert.created_at);
+
+        let other = insert_alert_with(
+            &conn,
+            "sh600152",
+            "Other",
+            "新进前十",
+            "Title",
+            "Other detail",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_ne!(other.id, 7);
+        assert!(!other.read);
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM holder_alerts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 2);
+    }
 }

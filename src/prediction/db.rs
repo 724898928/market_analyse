@@ -221,7 +221,41 @@ fn normalize_symbol_keys_with(conn: &Connection) -> Result<(), String> {
     migrate_holder_cache_symbols(conn)?;
     migrate_holder_monitor_symbols(conn)?;
     migrate_holder_alerts_symbols(conn)?;
+    dedupe_holder_alerts_with(conn)?;
     migrate_prediction_symbols(conn)?;
+    Ok(())
+}
+
+fn dedupe_holder_alerts_with(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "UPDATE holder_alerts
+         SET created_at = (
+             SELECT MAX(dup.created_at)
+             FROM holder_alerts AS dup
+             WHERE dup.symbol = holder_alerts.symbol
+               AND dup.kind = holder_alerts.kind
+               AND dup.title = holder_alerts.title
+               AND dup.detail = holder_alerts.detail
+         )
+         WHERE id IN (
+             SELECT MAX(id)
+             FROM holder_alerts
+             GROUP BY symbol, kind, title, detail
+             HAVING COUNT(*) > 1
+         )",
+        [],
+    )
+    .map_err(|error| error.to_string())?;
+    conn.execute(
+        "DELETE FROM holder_alerts
+         WHERE id NOT IN (
+             SELECT MAX(id)
+             FROM holder_alerts
+             GROUP BY symbol, kind, title, detail
+         )",
+        [],
+    )
+    .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -560,5 +594,48 @@ mod tests {
         drop(statement);
         drop(conn);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn dedupes_holder_alerts_keeping_latest_time() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE holder_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                before_value TEXT,
+                after_value TEXT,
+                read INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO holder_alerts
+                (id, symbol, kind, title, detail, created_at)
+            VALUES
+                (1, 'sh600152', '新进前十', 'Title', 'Detail', '2026-01-01T00:00:00+00:00'),
+                (2, 'sh600152', '新进前十', 'Title', 'Detail', '2026-01-02T00:00:00+00:00'),
+                (3, 'sh600152', '新进前十', 'Title', 'Other', '2026-01-01T12:00:00+00:00');",
+        )
+        .unwrap();
+
+        dedupe_holder_alerts_with(&conn).unwrap();
+
+        let rows: Vec<(i64, String)> = conn
+            .prepare("SELECT id, created_at FROM holder_alerts ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (2, "2026-01-02T00:00:00+00:00".to_string()),
+                (3, "2026-01-01T12:00:00+00:00".to_string())
+            ]
+        );
     }
 }
