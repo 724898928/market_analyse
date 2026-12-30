@@ -1433,21 +1433,21 @@
       <div id="leadersTaskWrap" class="leaders-table-wrap hidden">
         <div class="task-toolbar">
           <div class="task-filters">
-            <label>MA5 <select id="taskMa5" title="MA5 方向筛选（负转≈0：前一日一阶导数低于 -0.1%×MA5，当日绝对值不超过 0.1%×MA5）">
+            <label>MA5 <select id="taskMa5" title="MA5 方向筛选（负转≈0：按真实时间间隔计算一阶导数，前一日低于 -0.1%×MA5/天，当日绝对值不超过 0.1%×MA5/天）">
               <option value="up" selected>上行</option>
               <option value="down">下行</option>
               <option value="flat">持平</option>
               <option value="neg_to_zero">负转≈0</option>
               <option value="any">不限</option>
             </select></label>
-            <label>MA10 <select id="taskMa10" title="MA10 方向筛选（负转≈0：前一日一阶导数低于 -0.1%×MA10，当日绝对值不超过 0.1%×MA10）">
+            <label>MA10 <select id="taskMa10" title="MA10 方向筛选（负转≈0：按真实时间间隔计算一阶导数，前一日低于 -0.1%×MA10/天，当日绝对值不超过 0.1%×MA10/天）">
               <option value="up">上行</option>
               <option value="down" selected>下行</option>
               <option value="flat">持平</option>
               <option value="neg_to_zero">负转≈0</option>
               <option value="any">不限</option>
             </select></label>
-            <label>MA20 <select id="taskMa20" title="MA20 方向筛选（负转≈0：前一日一阶导数低于 -0.1%×MA20，当日绝对值不超过 0.1%×MA20）">
+            <label>MA20 <select id="taskMa20" title="MA20 方向筛选（负转≈0：按真实时间间隔计算一阶导数，前一日低于 -0.1%×MA20/天，当日绝对值不超过 0.1%×MA20/天）">
               <option value="up">上行</option>
               <option value="down" selected>下行</option>
               <option value="flat">持平</option>
@@ -5313,7 +5313,7 @@
         (signal.direction === '下行' ? 'forecast-down' : 'forecast-flat');
       const d1Title = '前一日一阶导数 ' + escapeHtml(fmtDerivative(signal.previous_d1)) +
         '，当日一阶导数 ' + escapeHtml(fmtDerivative(signal.d1)) +
-        '（负转≈0 阈值：±0.1%×均线）';
+        '（价格/天；负转≈0 阈值：±0.1%×均线/天）';
       return '<span class="task-signal ' + className + '" title="' + d1Title + '">' +
         escapeHtml(signal.direction) + ' ' + fmtPrice(signal.predicted) + '</span>';
     }

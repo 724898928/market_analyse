@@ -6,7 +6,7 @@ use serde::Serialize;
 use tokio::task::JoinSet;
 
 use super::{ApiError, AppState};
-use crate::control::deriv::moving_average;
+use crate::control::deriv::{derivatives_sparse, moving_average};
 use crate::market::{fetch_daily_leaders, fetch_market_bars, parse_symbol};
 use crate::model::{DataSource, KlineBar, Period};
 
@@ -50,18 +50,23 @@ fn task_signal(bars: &[KlineBar], window: usize) -> Option<TaskSignal> {
     }
     let closes: Vec<f64> = bars.iter().map(|bar| bar.close).collect();
     let ma = moving_average(&closes, window);
+    let day_ms = Period::Day.time_divisor() * 1000.0;
+    let x_axis: Vec<f64> = bars.iter().map(|bar| bar.time_ms as f64 / day_ms).collect();
+    let pairs = derivatives_sparse(&x_axis, &ma, 1).ok()?;
     let last = ma.len() - 1;
     let current = ma[last]?;
     let previous = ma[last - 1]?;
     if !current.is_finite() || !previous.is_finite() {
         return None;
     }
-    let change = current - previous;
-    let previous_change = last
-        .checked_sub(2)
-        .and_then(|index| ma[index])
-        .map(|value| previous - value)
+    let d1 = pairs[last]?.first;
+    if !d1.is_finite() {
+        return None;
+    }
+    let previous_d1 = pairs[last - 1]
+        .map(|pair| pair.first)
         .filter(|value| value.is_finite());
+    let change = current - previous;
     let close_change = closes[last] - closes[last - 1];
     let damping = if change * close_change > 0.0 {
         1.0
@@ -76,15 +81,15 @@ fn task_signal(bars: &[KlineBar], window: usize) -> Option<TaskSignal> {
         "持平"
     };
     let near_zero_tolerance = NEAR_ZERO_RATIO * current.abs();
-    let neg_to_zero = previous_change
+    let neg_to_zero = previous_d1
         .is_some_and(|value| value < -near_zero_tolerance)
-        && change.abs() <= near_zero_tolerance;
+        && d1.abs() <= near_zero_tolerance;
     Some(TaskSignal {
         current,
         predicted: current + change * damping,
         direction: direction.to_string(),
-        d1: change,
-        previous_d1: previous_change,
+        d1,
+        previous_d1,
         neg_to_zero,
     })
 }
@@ -159,13 +164,20 @@ pub async fn api_task(State(state): State<AppState>) -> Result<Json<TaskBoard>, 
 mod tests {
     use super::*;
 
+    const DAY_MS: i64 = 86_400_000;
+
     fn bars_from_closes(closes: &[f64]) -> Vec<KlineBar> {
+        let days: Vec<i64> = (0..closes.len()).map(|index| index as i64).collect();
+        bars_from_closes_with_days(closes, &days)
+    }
+
+    fn bars_from_closes_with_days(closes: &[f64], days: &[i64]) -> Vec<KlineBar> {
         closes
             .iter()
-            .enumerate()
-            .map(|(index, &close)| KlineBar {
-                time_ms: index as i64,
-                label: index.to_string(),
+            .zip(days.iter())
+            .map(|(&close, &day)| KlineBar {
+                time_ms: day * DAY_MS,
+                label: day.to_string(),
                 open: close,
                 high: close,
                 low: close,
@@ -184,9 +196,24 @@ mod tests {
         )
         .unwrap();
         assert!((signal.d1 - 0.004).abs() < 1e-9);
-        assert!((signal.previous_d1.unwrap() + 0.4).abs() < 1e-9);
+        assert!((signal.previous_d1.unwrap() + 0.198).abs() < 1e-9);
         assert!(signal.neg_to_zero);
         assert_eq!(signal.direction, "上行");
+    }
+
+    #[test]
+    fn uses_calendar_time_for_derivative_across_multi_day_gap() {
+        let signal = task_signal(
+            &bars_from_closes_with_days(
+                &[10.0, 10.0, 10.0, 10.0, 10.0, 9.0, 8.0, 10.1],
+                &[0, 1, 2, 3, 4, 5, 6, 9],
+            ),
+            5,
+        )
+        .unwrap();
+        assert!((signal.d1 - 0.02 / 3.0).abs() < 1e-9);
+        assert!(signal.previous_d1.unwrap() < -0.1);
+        assert!(signal.neg_to_zero);
     }
 
     #[test]
@@ -206,7 +233,7 @@ mod tests {
             5,
         )
         .unwrap();
-        assert!((signal.d1).abs() < 1e-9);
+        assert!(signal.d1.abs() < 1e-9);
         assert!(signal.previous_d1.unwrap() > 0.0);
         assert!(!signal.neg_to_zero);
     }
