@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 
 use super::{ApiError, AppState, dto::HolderQuery, resolve_symbol_query};
-use crate::market::{fetch_eastmoney_holders, parse_symbol};
+use crate::market::{fetch_eastmoney_holders, normalize_holder_info_changes, parse_symbol};
 use crate::model::{HolderInfo, SymbolInfo};
 use crate::prediction;
 
@@ -45,7 +45,9 @@ pub async fn load_holder_info(
     force: bool,
     freshness: Duration,
 ) -> Option<HolderInfo> {
-    if !force && let Some(cached) = prediction::get_holder_cache_with_ttl(symbol_key, freshness) {
+    if !force && let Some(mut cached) = prediction::get_holder_cache_with_ttl(symbol_key, freshness)
+    {
+        normalize_holder_info_changes(&mut cached);
         return Some(cached);
     }
     match fetch_eastmoney_holders(http, symbol_info).await {
@@ -54,7 +56,10 @@ pub async fn load_holder_info(
             Some(info)
         }
         Ok(None) => None,
-        Err(_) => prediction::get_holder_cache(symbol_key, true),
+        Err(_) => prediction::get_holder_cache(symbol_key, true).map(|mut cached| {
+            normalize_holder_info_changes(&mut cached);
+            cached
+        }),
     }
 }
 

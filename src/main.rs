@@ -36,6 +36,7 @@ async fn main() {
              (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         )
         .default_headers(default_headers)
+        .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(15))
         .build()
         .expect("创建 HTTP 客户端失败");

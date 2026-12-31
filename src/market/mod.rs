@@ -13,16 +13,26 @@ mod time;
 mod tonghuashun;
 mod util;
 
-pub(crate) use holders::fetch_eastmoney_holders;
+pub(crate) use holders::{fetch_eastmoney_holders, normalize_holder_info_changes};
 pub use company::{fetch_company_overview, fetch_company_person};
 pub use events::fetch_company_events;
 pub use leaders::fetch_daily_leaders;
 pub use search::{ResolvedSymbol, resolve_symbol};
 pub use symbol::{canonical_symbol, parse_symbol};
 
+use std::collections::HashMap;
+
+use tokio::sync::broadcast;
+
 use crate::model::{
     DataSource, KlineBar, MarketData, Period, Quote, SymbolInfo, VerificationBuilder,
 };
+
+type ProviderResult = Result<MarketData, String>;
+
+const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+const QUOTE_ENRICH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+const HEDGE_DELAY: std::time::Duration = std::time::Duration::from_millis(600);
 
 pub async fn fetch_market_data(
     http: &reqwest::Client,
@@ -181,60 +191,130 @@ async fn fetch_provider(
     }
 }
 
-async fn fetch_chain(
+#[allow(clippy::too_many_arguments)]
+async fn fetch_provider_limited(
+    provider: DataSource,
     http: &reqwest::Client,
     symbol: &SymbolInfo,
     period: Period,
     limit: usize,
     adjust: u8,
     with_quote: bool,
+) -> Result<MarketData, String> {
+    match tokio::time::timeout(
+        PROVIDER_TIMEOUT,
+        fetch_provider(provider, http, symbol, period, limit, adjust, with_quote),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(format!("请求超时（{} 秒）", PROVIDER_TIMEOUT.as_secs())),
+    }
+}
+
+fn chain_errors(
     order: &[DataSource],
-) -> (Result<MarketData, String>, Vec<String>) {
+    completed: &HashMap<DataSource, ProviderResult>,
+    upto: usize,
+) -> Vec<String> {
     let mut errors = Vec::new();
-    for &provider in order {
-        match fetch_provider(provider, http, symbol, period, limit, adjust, with_quote).await {
-            Ok(data) => return (Ok(data), errors),
-            Err(error) => errors.push(format!("{}: {error}", provider.label())),
+    for &provider in order.iter().take(upto) {
+        match completed.get(&provider) {
+            Some(Err(error)) => errors.push(format!("{}: {error}", provider.label())),
+            Some(Ok(_)) => {}
+            None => errors.push(format!("{}: 响应较慢，已切换备用源", provider.label())),
         }
     }
+    errors
+}
+
+fn chain_error_result(
+    order: &[DataSource],
+    completed: &HashMap<DataSource, ProviderResult>,
+) -> (ProviderResult, Vec<String>, HashMap<DataSource, ProviderResult>) {
+    let errors = chain_errors(order, completed, order.len());
     let joined = if errors.is_empty() {
         "无可用数据源".to_string()
     } else {
         errors.join("；")
     };
-    (Err(joined), errors)
+    (Err(joined), errors, completed.clone())
 }
 
-async fn fetch_alternate_check(
-    http: &reqwest::Client,
-    symbol: &SymbolInfo,
-    period: Period,
-    limit: usize,
-    adjust: u8,
-    with_quote: bool,
-    excluded: &str,
-) -> Option<MarketData> {
-    let sina_ok = adjust != 2 && sina::supports(symbol, period);
-    let candidates = [
-        DataSource::Sina,
-        DataSource::Eastmoney,
-        DataSource::Tencent,
-        DataSource::Tonghuashun,
-    ];
-    for provider in candidates {
-        if provider_key(provider) == excluded {
-            continue;
+async fn fetch_chain(
+    order: &[DataSource],
+    mut results: broadcast::Receiver<(DataSource, ProviderResult)>,
+    hedge: Option<std::time::Duration>,
+) -> (
+    ProviderResult,
+    Vec<String>,
+    HashMap<DataSource, ProviderResult>,
+) {
+    if order.is_empty() {
+        return (Err("无可用数据源".to_string()), Vec::new(), HashMap::new());
+    }
+    let mut completed: HashMap<DataSource, ProviderResult> = HashMap::new();
+    let mut hedge_sleep = hedge.map(|delay| Box::pin(tokio::time::sleep(delay)));
+    let mut hedge_expired = false;
+    loop {
+        let best = order
+            .iter()
+            .enumerate()
+            .find_map(|(index, provider)| match completed.get(provider) {
+                Some(Ok(data)) => Some((index, data.clone())),
+                _ => None,
+            });
+        if let Some((index, data)) = best {
+            let earlier_completed = order[..index]
+                .iter()
+                .all(|provider| completed.contains_key(provider));
+            let preferred_failed = matches!(completed.get(&order[0]), Some(Err(_)));
+            if index == 0
+                || hedge_expired
+                || earlier_completed
+                || (preferred_failed && hedge.is_some())
+            {
+                let errors = chain_errors(order, &completed, index);
+                return (Ok(data), errors, completed);
+            }
         }
-        if provider == DataSource::Sina && !sina_ok {
-            continue;
-        }
-        if let Ok(data) =
-            fetch_provider(provider, http, symbol, period, limit, adjust, with_quote).await
+        if order
+            .iter()
+            .all(|provider| completed.contains_key(provider))
         {
-            return Some(data);
+            return chain_error_result(order, &completed);
+        }
+        if !hedge_expired
+            && let Some(sleep) = hedge_sleep.as_mut()
+        {
+            tokio::select! {
+                message = results.recv() => {
+                    match message {
+                        Ok((provider, result)) => {
+                            completed.insert(provider, result);
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => {
+                            return chain_error_result(order, &completed);
+                        }
+                    }
+                }
+                _ = sleep.as_mut() => {
+                    hedge_expired = true;
+                }
+            }
+            continue;
+        }
+        match results.recv().await {
+            Ok((provider, result)) => {
+                completed.insert(provider, result);
+            }
+            Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => {
+                return chain_error_result(order, &completed);
+            }
         }
     }
-    None
 }
 
 fn bar_key(period: Period, label: &str) -> String {
@@ -270,7 +350,6 @@ fn apply_market_checks(
     market: crate::model::Market,
     with_quote: bool,
 ) -> VerificationBuilder {
-    use std::collections::HashMap;
     let mut check_map: HashMap<String, &KlineBar> = HashMap::new();
     for bar in &check.bars {
         check_map.insert(bar_key(period, &bar.label), bar);
@@ -407,6 +486,25 @@ fn apply_market_checks(
     builder
 }
 
+async fn enrich_market_quote(
+    http: &reqwest::Client,
+    symbol: &SymbolInfo,
+    with_quote: bool,
+    preload: eastmoney::QuotePreload,
+    data: &mut MarketData,
+) {
+    if !with_quote {
+        return;
+    }
+    if let Some(quote) = data.quote.as_mut() {
+        let _ = tokio::time::timeout(
+            QUOTE_ENRICH_TIMEOUT,
+            eastmoney::enrich_quote(http, symbol, quote, preload),
+        )
+        .await;
+    }
+}
+
 async fn fetch_market_data_inner(
     http: &reqwest::Client,
     symbol: &SymbolInfo,
@@ -418,41 +516,91 @@ async fn fetch_market_data_inner(
 ) -> Result<MarketData, String> {
     let order = provider_order(source);
     let check_list = check_order(source, symbol, period, adjust);
-    let (primary_res, primary_errors) = fetch_chain(
-        http, symbol, period, limit, adjust, with_quote, order,
-    )
-    .await;
-    let (check_res, check_errors) = if check_list.is_empty() {
-        (Err("无可用校验源".to_string()), Vec::new())
+    let mut providers: Vec<DataSource> = Vec::new();
+    for &provider in order.iter().chain(check_list.iter()) {
+        if !providers.contains(&provider) {
+            providers.push(provider);
+        }
+    }
+    let (results_tx, primary_rx) = broadcast::channel::<(DataSource, ProviderResult)>(16);
+    let check_rx = results_tx.subscribe();
+    let mut prewarm = Vec::with_capacity(providers.len());
+    for provider in providers {
+        let http = http.clone();
+        let symbol = symbol.clone();
+        let tx = results_tx.clone();
+        prewarm.push(tokio::spawn(async move {
+            let result = fetch_provider_limited(
+                provider, &http, &symbol, period, limit, adjust, with_quote,
+            )
+            .await;
+            let _ = tx.send((provider, result));
+        }));
+    }
+    drop(results_tx);
+    let preload_handle = if with_quote {
+        let http = http.clone();
+        let symbol = symbol.clone();
+        let with_metrics = matches!(
+            source,
+            DataSource::Auto | DataSource::Tonghuashun | DataSource::Sina
+        );
+        Some(tokio::spawn(async move {
+            tokio::time::timeout(
+                QUOTE_ENRICH_TIMEOUT,
+                eastmoney::preload_quote(&http, &symbol, with_metrics),
+            )
+            .await
+            .unwrap_or_default()
+        }))
     } else {
-        fetch_chain(
-            http,
-            symbol,
-            period,
-            limit,
-            adjust,
-            with_quote,
-            &check_list,
-        )
-        .await
+        None
     };
+    let primary_hedge = if source == DataSource::Auto {
+        Some(HEDGE_DELAY)
+    } else {
+        None
+    };
+    let primary_task = async {
+        let (mut primary_res, primary_errors, _) =
+            fetch_chain(order, primary_rx, primary_hedge).await;
+        let preload = match preload_handle {
+            Some(handle) => handle.await.unwrap_or_default(),
+            None => eastmoney::QuotePreload::default(),
+        };
+        if let Ok(data) = primary_res.as_mut() {
+            enrich_market_quote(http, symbol, with_quote, preload.clone(), data).await;
+        }
+        (primary_res, primary_errors, preload)
+    };
+    let check_task = async {
+        if check_list.is_empty() {
+            (
+                Err("无可用校验源".to_string()),
+                Vec::new(),
+                HashMap::new(),
+            )
+        } else {
+            fetch_chain(&check_list, check_rx, Some(HEDGE_DELAY)).await
+        }
+    };
+    let ((primary_res, primary_errors, preload), (check_res, check_errors, check_completed)) =
+        tokio::join!(primary_task, check_task);
+    for handle in prewarm {
+        handle.abort();
+    }
 
-    let mut result = match (primary_res, check_res) {
+    match (primary_res, check_res) {
         (Ok(mut primary), Ok(mut check)) => {
-            if primary.source == check.source {
-                if let Some(alternate) = fetch_alternate_check(
-                    http,
-                    symbol,
-                    period,
-                    limit,
-                    adjust,
-                    with_quote,
-                    primary.source,
-                )
-                .await
-                {
-                    check = alternate;
-                }
+            if check.source == primary.source
+                && let Some(alternate) = check_list.iter().find_map(|&provider| {
+                    match check_completed.get(&provider) {
+                        Some(Ok(data)) if data.source != primary.source => Some(data.clone()),
+                        _ => None,
+                    }
+                })
+            {
+                check = alternate;
             }
             let primary_name = source_name(primary.source);
             let same_source = primary.source == check.source;
@@ -506,6 +654,7 @@ async fn fetch_market_data_inner(
             Ok(primary)
         }
         (Err(primary_error), Ok(mut check)) => {
+            enrich_market_quote(http, symbol, with_quote, preload, &mut check).await;
             let check_name = source_name(check.source);
             let mut builder = VerificationBuilder::new(check_name, "原主源", false)
                 .primary(true, "备源返回K线及报价")
@@ -548,20 +697,7 @@ async fn fetch_market_data_inner(
             primary.verification = Some(builder.finish());
             Ok(primary)
         }
-    };
-
-    if with_quote {
-        if let Ok(data) = &mut result {
-            if let Some(quote) = data.quote.as_mut() {
-                let _ = tokio::time::timeout(
-                    std::time::Duration::from_secs(8),
-                    eastmoney::enrich_quote(http, symbol, quote),
-                )
-                .await;
-            }
-        }
     }
-    result
 }
 
 pub async fn fetch_quote(
@@ -598,5 +734,52 @@ mod tests {
     fn builds_order_for_sina() {
         assert_eq!(provider_order(DataSource::Sina)[0], DataSource::Sina);
         assert_eq!(provider_order(DataSource::Auto)[0], DataSource::Tonghuashun);
+    }
+
+    fn placeholder_market_data(source: &'static str) -> MarketData {
+        MarketData {
+            name: String::new(),
+            bars: Vec::new(),
+            quote: None,
+            source,
+            verification: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn hedges_to_fallback_when_preferred_is_slow() {
+        let order = [DataSource::Tonghuashun, DataSource::Tencent];
+        let (tx, rx) = broadcast::channel(4);
+        let _ = tx.send((DataSource::Tencent, Ok(placeholder_market_data("tencent"))));
+        let (result, errors, _) =
+            fetch_chain(&order, rx, Some(std::time::Duration::from_millis(20))).await;
+        assert_eq!(result.unwrap().source, "tencent");
+        assert!(errors[0].contains("响应较慢"));
+    }
+
+    #[tokio::test]
+    async fn prefers_priority_when_preferred_is_ready() {
+        let order = [DataSource::Tonghuashun, DataSource::Tencent];
+        let (tx, rx) = broadcast::channel(4);
+        let _ = tx.send((DataSource::Tencent, Ok(placeholder_market_data("tencent"))));
+        let _ = tx.send((DataSource::Tonghuashun, Ok(placeholder_market_data("ths"))));
+        let (result, errors, _) =
+            fetch_chain(&order, rx, Some(std::time::Duration::from_millis(500))).await;
+        assert_eq!(result.unwrap().source, "ths");
+        assert!(errors.is_empty());
+    }
+
+    #[tokio::test]
+    async fn strict_mode_waits_for_preferred_priority() {
+        let order = [DataSource::Eastmoney, DataSource::Tencent];
+        let (tx, rx) = broadcast::channel(4);
+        let _ = tx.send((DataSource::Tencent, Ok(placeholder_market_data("tencent"))));
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let _ = tx.send((DataSource::Eastmoney, Ok(placeholder_market_data("eastmoney"))));
+        });
+        let (result, errors, _) = fetch_chain(&order, rx, None).await;
+        assert_eq!(result.unwrap().source, "eastmoney");
+        assert!(errors.is_empty());
     }
 }

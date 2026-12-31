@@ -40,30 +40,37 @@ pub(crate) async fn fetch_tonghuashun_market_data(
         "all.js"
     };
     let url = format!("https://d.10jqka.com.cn/v6/line/hs_{code}/{period_code}/{file}");
-    let bytes = fetch_url(http, &url).await?;
-    let text = std::str::from_utf8(&bytes).map_err(|error| format!("解析同花顺行情失败: {error}"))?;
-    let value = jsonp_value(text)?;
-
-    let raw = value
-        .get("data")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "同花顺行情未返回K线数据".to_string())?;
-    let bars = clean_bars(parse_bars(raw), limit);
-    if bars.is_empty() {
-        return Err("该代码暂无有效同花顺K线数据".to_string());
-    }
-    let name = value
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or("未知名称")
-        .to_string();
-
-    let quote = if with_quote {
-        fetch_quote(http, code, &bars).await
-    } else {
-        None
+    let kline_task = async {
+        let bytes = fetch_url(http, &url).await?;
+        let text =
+            std::str::from_utf8(&bytes).map_err(|error| format!("解析同花顺行情失败: {error}"))?;
+        let value = jsonp_value(text)?;
+        let raw = value
+            .get("data")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "同花顺行情未返回K线数据".to_string())?;
+        let bars = clean_bars(parse_bars(raw), limit);
+        if bars.is_empty() {
+            return Err("该代码暂无有效同花顺K线数据".to_string());
+        }
+        let name = value
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or("未知名称")
+            .to_string();
+        Ok::<(String, Vec<KlineBar>), String>((name, bars))
     };
+    let quote_task = async {
+        if with_quote {
+            fetch_quote_node(http, code).await
+        } else {
+            None
+        }
+    };
+    let (kline_result, quote_node) = tokio::join!(kline_task, quote_task);
+    let (name, bars) = kline_result?;
+    let quote = quote_node.and_then(|node| build_quote(&node, code, &bars));
     let mut data = MarketData {
         name,
         bars,
@@ -161,12 +168,15 @@ fn quote_from_bar(code: &str, bars: &[KlineBar]) -> Option<Quote> {
     })
 }
 
-async fn fetch_quote(http: &reqwest::Client, code: &str, bars: &[KlineBar]) -> Option<Quote> {
+async fn fetch_quote_node(http: &reqwest::Client, code: &str) -> Option<Value> {
     let url = format!("https://d.10jqka.com.cn/v6/line/hs_{code}/01/today.js");
     let bytes = fetch_url(http, &url).await.ok()?;
     let text = std::str::from_utf8(&bytes).ok()?;
     let value = jsonp_value(text).ok()?;
-    let node = value.get(format!("hs_{code}"))?;
+    value.get(format!("hs_{code}")).cloned()
+}
+
+fn build_quote(node: &Value, code: &str, bars: &[KlineBar]) -> Option<Quote> {
     let field = |key: &str| node.get(key).and_then(value_as_f64);
     let price = field("11")?;
     let open = field("7");

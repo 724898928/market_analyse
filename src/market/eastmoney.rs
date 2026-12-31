@@ -17,6 +17,13 @@ const INDEX_SECID: &str = "1.000300";
 const HISTORY_TTL: Duration = Duration::from_secs(30 * 60);
 const DIVIDEND_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct QuotePreload {
+    metrics: Option<Quote>,
+    history: Option<HistoryStats>,
+    dividend: Option<f64>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HistoryStats {
     history_high: Option<f64>,
@@ -64,30 +71,78 @@ pub(crate) async fn fetch_eastmoney_market_data(
     adjust: u8,
     with_quote: bool,
 ) -> Result<MarketData, String> {
-    let mut last_error = String::new();
-
-    for secid in &symbol.eastmoney_secids {
-        let (kline_result, quote_result) = tokio::join!(
-            fetch_eastmoney_kline(http, secid, period, limit, adjust),
-            fetch_eastmoney_quote(http, secid),
-        );
-        match kline_result {
-            Ok(mut kline) => {
-                let quote = if with_quote { quote_result.ok() } else { None };
-                align_bar_times(&mut kline.bars, symbol.market, period, quote.as_ref());
-                return Ok(MarketData {
-                    name: kline.name,
-                    bars: kline.bars,
-                    quote,
-                    source: "eastmoney",
-                    verification: None,
-                });
-            }
-            Err(error) => last_error = error,
-        }
+    if symbol.eastmoney_secids.len() <= 1 {
+        let Some(secid) = symbol.eastmoney_secids.first() else {
+            return Err("缺少东方财富证券代码".to_string());
+        };
+        return fetch_eastmoney_secid(
+            http,
+            secid,
+            symbol.market,
+            period,
+            limit,
+            adjust,
+            with_quote,
+        )
+        .await;
     }
 
-    Err(last_error)
+    let count = symbol.eastmoney_secids.len();
+    let mut errors = vec![String::new(); count];
+    let mut set = tokio::task::JoinSet::new();
+    for (index, secid) in symbol.eastmoney_secids.iter().cloned().enumerate() {
+        let http = http.clone();
+        let market = symbol.market;
+        set.spawn(async move {
+            (
+                index,
+                fetch_eastmoney_secid(
+                    &http, &secid, market, period, limit, adjust, with_quote,
+                )
+                .await,
+            )
+        });
+    }
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok((_, Ok(data))) => {
+                set.abort_all();
+                return Ok(data);
+            }
+            Ok((index, Err(error))) => errors[index] = error,
+            Err(error) => errors.push(format!("查询任务失败: {error}")),
+        }
+    }
+    Err(errors
+        .into_iter()
+        .rev()
+        .find(|error| !error.is_empty())
+        .unwrap_or_else(|| "未获取到有效行情数据".to_string()))
+}
+
+async fn fetch_eastmoney_secid(
+    http: &reqwest::Client,
+    secid: &str,
+    market: Market,
+    period: Period,
+    limit: usize,
+    adjust: u8,
+    with_quote: bool,
+) -> Result<MarketData, String> {
+    let (kline_result, quote_result) = tokio::join!(
+        fetch_eastmoney_kline(http, secid, period, limit, adjust),
+        fetch_eastmoney_quote(http, secid),
+    );
+    let mut kline = kline_result?;
+    let quote = if with_quote { quote_result.ok() } else { None };
+    align_bar_times(&mut kline.bars, market, period, quote.as_ref());
+    Ok(MarketData {
+        name: kline.name,
+        bars: kline.bars,
+        quote,
+        source: "eastmoney",
+        verification: None,
+    })
 }
 
 async fn fetch_eastmoney_kline(
@@ -279,18 +334,19 @@ fn parse_eastmoney_quote(secid: &str, fields: HashMap<String, Value>) -> Result<
     })
 }
 
-pub(crate) async fn enrich_quote(
+pub(crate) async fn preload_quote(
     http: &reqwest::Client,
     symbol: &SymbolInfo,
-    quote: &mut Quote,
-) {
+    with_metrics: bool,
+) -> QuotePreload {
     let secid = symbol.eastmoney_secids.first().cloned();
-    let needs_metrics = quote.pe_ttm.is_none() && quote.total_market_cap.is_none();
-
     let metrics_future = async {
-        match (needs_metrics, secid.as_deref()) {
-            (true, Some(secid)) => fetch_eastmoney_quote(http, secid).await.ok(),
-            _ => None,
+        if !with_metrics {
+            return None;
+        }
+        match secid.as_deref() {
+            Some(secid) => fetch_eastmoney_quote(http, secid).await.ok(),
+            None => None,
         }
     };
     let history_future = async {
@@ -304,18 +360,76 @@ pub(crate) async fn enrich_quote(
         history_future,
         fetch_dividend_ttm(http, symbol),
     );
+    QuotePreload {
+        metrics,
+        history,
+        dividend,
+    }
+}
 
-    if let Some(metrics) = metrics {
+pub(crate) async fn enrich_quote(
+    http: &reqwest::Client,
+    symbol: &SymbolInfo,
+    quote: &mut Quote,
+    preload: QuotePreload,
+) {
+    let needs_metrics = quote.pe_ttm.is_none() && quote.total_market_cap.is_none();
+    let eastmoney_metrics = if needs_metrics {
+        preload.metrics
+    } else {
+        None
+    };
+    let had_eastmoney_metrics = eastmoney_metrics.is_some();
+    if let Some(metrics) = eastmoney_metrics {
         merge_quote_metrics(quote, metrics);
-    } else if needs_metrics {
-        if let Some(tencent_symbol) = symbol.tencent_symbols.first() {
-            if let Some(tencent_quote) =
+    }
+    let history = preload.history;
+    let dividend = preload.dividend;
+
+    let tencent_symbol = symbol.tencent_symbols.first().cloned();
+    let needs_tencent_metrics = needs_metrics && !had_eastmoney_metrics;
+    let needs_levels =
+        symbol.market == Market::AShare && quote.bids.is_empty() && quote.asks.is_empty();
+    let needs_history_fallback = history.is_none() && symbol.market == Market::AShare;
+    let tencent_metrics_future = async {
+        if !needs_tencent_metrics {
+            return None;
+        }
+        match tencent_symbol.as_deref() {
+            Some(tencent_symbol) => {
                 super::tencent::fetch_tencent_direct_quote(http, tencent_symbol, symbol.market)
                     .await
-            {
-                merge_quote_metrics(quote, tencent_quote);
             }
+            None => None,
         }
+    };
+    let levels_future = async {
+        if !needs_levels {
+            return None;
+        }
+        match tencent_symbol.as_deref() {
+            Some(tencent_symbol) => {
+                super::tencent::fetch_tencent_levels(http, tencent_symbol).await
+            }
+            None => None,
+        }
+    };
+    let history_future = async {
+        if !needs_history_fallback {
+            return None;
+        }
+        match tencent_symbol.as_deref() {
+            Some(tencent_symbol) => {
+                super::tencent::fetch_tencent_history_stats(http, tencent_symbol).await
+            }
+            None => None,
+        }
+    };
+    let (tencent_metrics, tencent_levels, tencent_history) =
+        tokio::join!(tencent_metrics_future, levels_future, history_future);
+
+    if let Some(metrics) = tencent_metrics {
+        merge_quote_metrics(quote, metrics);
     }
     if quote.volume_unit.is_none() {
         quote.volume_unit = Some(
@@ -340,24 +454,14 @@ pub(crate) async fn enrich_quote(
     if let Some(stats) = history {
         apply_history(quote, stats, symbol.market);
     }
-    if symbol.market == Market::AShare && quote.bids.is_empty() && quote.asks.is_empty() {
-        if let Some(tencent_symbol) = symbol.tencent_symbols.first() {
-            if let Some((bids, asks)) =
-                super::tencent::fetch_tencent_levels(http, tencent_symbol).await
-            {
-                quote.bids = bids;
-                quote.asks = asks;
-            }
+    if quote.bids.is_empty() && quote.asks.is_empty() {
+        if let Some((bids, asks)) = tencent_levels {
+            quote.bids = bids;
+            quote.asks = asks;
         }
     }
-    if history.is_none() && symbol.market == Market::AShare {
-        if let Some(tencent_symbol) = symbol.tencent_symbols.first() {
-            if let Some(stats) =
-                super::tencent::fetch_tencent_history_stats(http, tencent_symbol).await
-            {
-                apply_history(quote, stats, symbol.market);
-            }
-        }
+    if let Some(stats) = tencent_history {
+        apply_history(quote, stats, symbol.market);
     }
 }
 

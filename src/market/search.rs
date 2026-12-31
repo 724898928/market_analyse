@@ -33,10 +33,14 @@ pub async fn resolve_symbol(
         return Ok(ResolvedSymbol { symbol, name: None });
     }
 
+    let (eastmoney_result, tencent_result) = tokio::join!(
+        search_eastmoney(http, raw),
+        search_tencent(http, raw),
+    );
     let mut had_success = false;
     let mut last_error = String::new();
 
-    match search_eastmoney(http, raw).await {
+    match eastmoney_result {
         Ok(candidates) => {
             had_success = true;
             if let Some(candidate) = select_candidate(&candidates, raw) {
@@ -46,7 +50,7 @@ pub async fn resolve_symbol(
         Err(error) => last_error = error,
     }
 
-    match search_tencent(http, raw).await {
+    match tencent_result {
         Ok(candidates) => {
             had_success = true;
             if let Some(candidate) = select_candidate(&candidates, raw) {

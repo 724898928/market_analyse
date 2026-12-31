@@ -87,7 +87,7 @@ pub enum Market {
     Us,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DataSource {
     Auto,
     Tonghuashun,

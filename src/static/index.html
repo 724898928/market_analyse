@@ -3644,7 +3644,7 @@
     }
 
     function fmtHolderChange(change) {
-      if (change == null || change === '' || change === '不变') {
+      if (change == null || change === '' || change === '不变' || change === '未变') {
         return '<span class="holder-change-flat">不变</span>';
       }
       if (change === '新进') return '<span class="holder-change-in">新进</span>';

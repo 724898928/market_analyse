@@ -26,26 +26,65 @@ pub(crate) async fn fetch_tencent_market_data(
     adjust: u8,
     with_quote: bool,
 ) -> Result<MarketData, String> {
-    let mut last_error = String::new();
-
     if matches!(symbol.market, Market::HongKong | Market::Us) && period.is_intraday() {
-        last_error = "腾讯接口暂不支持港股/美股分钟K线".to_string();
-    } else {
-        for candidate in &symbol.tencent_symbols {
-            match fetch_tencent(http, candidate, symbol.market, period, limit, adjust).await {
-                Ok(mut data) => {
-                    if !with_quote {
-                        data.quote = None;
-                    }
-                    align_bar_times(&mut data.bars, symbol.market, period, data.quote.as_ref());
-                    return Ok(data);
-                }
-                Err(error) => last_error = error,
-            }
-        }
+        return Err("腾讯接口暂不支持港股/美股分钟K线".to_string());
+    }
+    if symbol.tencent_symbols.is_empty() {
+        return Err("腾讯行情缺少股票代码".to_string());
     }
 
-    Err(last_error)
+    let mut data = if symbol.tencent_symbols.len() == 1 {
+        fetch_tencent(
+            http,
+            &symbol.tencent_symbols[0],
+            symbol.market,
+            period,
+            limit,
+            adjust,
+        )
+        .await?
+    } else {
+        let count = symbol.tencent_symbols.len();
+        let mut errors = vec![String::new(); count];
+        let mut set = tokio::task::JoinSet::new();
+        for (index, candidate) in symbol.tencent_symbols.iter().cloned().enumerate() {
+            let http = http.clone();
+            let market = symbol.market;
+            set.spawn(async move {
+                (
+                    index,
+                    fetch_tencent(&http, &candidate, market, period, limit, adjust).await,
+                )
+            });
+        }
+        let mut found = None;
+        while let Some(joined) = set.join_next().await {
+            match joined {
+                Ok((_, Ok(data))) => {
+                    set.abort_all();
+                    found = Some(data);
+                    break;
+                }
+                Ok((index, Err(error))) => errors[index] = error,
+                Err(error) => errors.push(format!("查询任务失败: {error}")),
+            }
+        }
+        match found {
+            Some(data) => data,
+            None => {
+                return Err(errors
+                    .into_iter()
+                    .rev()
+                    .find(|error| !error.is_empty())
+                    .unwrap_or_else(|| "未获取到有效行情数据".to_string()));
+            }
+        }
+    };
+    if !with_quote {
+        data.quote = None;
+    }
+    align_bar_times(&mut data.bars, symbol.market, period, data.quote.as_ref());
+    Ok(data)
 }
 
 async fn fetch_tencent(

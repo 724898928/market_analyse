@@ -139,6 +139,7 @@ pub(crate) async fn fetch_eastmoney_holders(
         builder = apply_cninfo_holder_reports(&mut reports, &cninfo_reports, builder);
         reports.sort_by(|a, b| b.report_date.cmp(&a.report_date));
     }
+    recompute_holder_changes(&mut reports);
 
     let mut holdernums: Vec<(String, f64, Option<f64>)> = rows_of(holdernum_rows)
         .into_iter()
@@ -495,6 +496,88 @@ fn apply_cninfo_holder_reports(
     builder
 }
 
+fn canonical_change_status(value: &str) -> Option<&'static str> {
+    match value.trim() {
+        "不变" | "未变" | "持平" => Some("不变"),
+        "新进" => Some("新进"),
+        "退出" => Some("退出"),
+        _ => None,
+    }
+}
+
+fn format_share_change(diff: f64) -> String {
+    if diff.abs() < 1.0 {
+        "不变".to_string()
+    } else {
+        format!("{diff:.0}")
+    }
+}
+
+fn normalize_eastmoney_change(value: &str) -> Option<String> {
+    let text = value.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(status) = canonical_change_status(text) {
+        return Some(status.to_string());
+    }
+    let number = text.replace(',', "").parse::<f64>().ok()?;
+    number
+        .is_finite()
+        .then(|| format_share_change(number))
+}
+
+fn normalize_official_change(value: &str) -> Option<String> {
+    canonical_change_status(value).map(str::to_string)
+}
+
+fn apply_share_changes(holders: &mut [HolderRow], previous: Option<&[HolderRow]>) {
+    for holder in holders {
+        let previous_row = previous.and_then(|rows| {
+            let name = normalize_text(&holder.name);
+            rows.iter().find(|row| normalize_text(&row.name) == name)
+        });
+        if let Some(previous_row) = previous_row {
+            if let (Some(current_shares), Some(previous_shares)) =
+                (holder.shares, previous_row.shares)
+            {
+                holder.change = Some(format_share_change(current_shares - previous_shares));
+            }
+            continue;
+        }
+        if previous.is_some() {
+            holder.change = Some("新进".to_string());
+        } else if let Some(status) = holder
+            .change
+            .as_deref()
+            .and_then(canonical_change_status)
+        {
+            holder.change = Some(status.to_string());
+        }
+    }
+}
+
+fn recompute_holder_changes(reports: &mut [ReportSnapshot]) {
+    for index in 0..reports.len() {
+        let (head, tail) = reports.split_at_mut(index + 1);
+        let report = &mut head[index];
+        let previous = tail.first().map(|item| item.holders.as_slice());
+        apply_share_changes(&mut report.holders, previous);
+    }
+}
+
+pub(crate) fn normalize_holder_info_changes(info: &mut HolderInfo) {
+    for index in 0..info.reports.len() {
+        let (head, tail) = info.reports.split_at_mut(index + 1);
+        let report = &mut head[index];
+        let previous = tail.first().map(|item| item.holders.as_slice());
+        apply_share_changes(&mut report.holders, previous);
+    }
+    if let Some(latest) = info.reports.first() {
+        info.holders = latest.holders.clone();
+    }
+}
+
 fn official_rows_from(report: &CninfoHolderReport) -> Vec<HolderRow> {
     report
         .rows
@@ -505,7 +588,7 @@ fn official_rows_from(report: &CninfoHolderReport) -> Vec<HolderRow> {
             holder_type: row.holder_type.clone(),
             ratio: row.ratio,
             shares: row.shares,
-            change: (!row.change.trim().is_empty()).then(|| row.change.clone()),
+            change: normalize_official_change(&row.change),
         })
         .collect()
 }
@@ -534,10 +617,9 @@ fn merge_holder_rows(official: &[HolderRow], eastmoney: &[HolderRow]) -> Vec<Hol
                 shares: official_row
                     .shares
                     .or_else(|| em_row.and_then(|row| row.shares)),
-                change: match &official_row.change {
-                    Some(change) if !change.trim().is_empty() => Some(change.clone()),
-                    _ => em_row.and_then(|row| row.change.clone()),
-                },
+                change: em_row
+                    .and_then(|row| row.change.clone())
+                    .or_else(|| official_row.change.clone()),
             }
         })
         .collect()
@@ -587,6 +669,7 @@ fn build_cninfo_fallback_holders(
     if snapshots.is_empty() {
         return None;
     }
+    recompute_holder_changes(&mut snapshots);
 
     let mut details = Vec::with_capacity(snapshots.len());
     for (index, report) in snapshots.iter().enumerate() {
@@ -690,7 +773,11 @@ fn build_reports(rows: Vec<Value>) -> Vec<ReportSnapshot> {
                 .or_else(|| field_f64(&row, "HOLD_RATIO")),
             shares: field_f64(&row, "HOLD_NUM"),
             change: field_str(&row, "HOLD_NUM_CHANGE")
-                .or_else(|| field_str(&row, "HOLDNUM_CHANGE_NAME")),
+                .and_then(|value| normalize_eastmoney_change(&value))
+                .or_else(|| {
+                    field_str(&row, "HOLDNUM_CHANGE_NAME")
+                        .and_then(|value| normalize_eastmoney_change(&value))
+                }),
         };
         let entry = grouped.entry(date).or_insert_with(|| (None, Vec::new()));
         if notice.is_some() && (entry.0.is_none() || notice > entry.0) {
@@ -1073,6 +1160,121 @@ mod tests {
                 .any(|check| check.field == "holders.shares.2026-09-30.1"
                     && check.status == "mismatch")
         );
+    }
+
+    #[test]
+    fn holder_change_uses_share_delta_instead_of_cninfo_ratio_change() {
+        let mut reports = build_reports(vec![
+            serde_json::json!({
+                "END_DATE": "2026-09-30 00:00:00",
+                "UPDATE_DATE": "2026-10-31 00:00:00",
+                "HOLDER_RANK": 10,
+                "HOLDER_NAME": "某保险产品",
+                "HOLDER_NEWTYPE": "保险",
+                "FREE_HOLDNUM_RATIO": 2.29,
+                "HOLD_NUM": 762617186.0,
+                "HOLD_NUM_CHANGE": "-62566154"
+            }),
+            serde_json::json!({
+                "END_DATE": "2026-06-30 00:00:00",
+                "UPDATE_DATE": "2026-07-31 00:00:00",
+                "HOLDER_RANK": 10,
+                "HOLDER_NAME": "某保险产品",
+                "HOLDER_NEWTYPE": "保险",
+                "FREE_HOLDNUM_RATIO": 2.4776,
+                "HOLD_NUM": 825183340.0,
+                "HOLD_NUM_CHANGE": "不变"
+            }),
+        ]);
+        reports[0].holders[0].change = Some("-0.187".to_string());
+        recompute_holder_changes(&mut reports);
+        assert_eq!(reports[0].holders[0].change.as_deref(), Some("-62566154"));
+        assert_eq!(reports[0].holders[0].ratio, Some(2.29));
+        assert_eq!(reports[1].holders[0].change.as_deref(), Some("不变"));
+    }
+
+    #[test]
+    fn holder_change_marks_new_position_and_ignores_cninfo_ratio_number() {
+        assert_eq!(normalize_official_change("-0.187"), None);
+        assert_eq!(normalize_official_change("未变").as_deref(), Some("不变"));
+        assert_eq!(
+            normalize_eastmoney_change("-62566154").as_deref(),
+            Some("-62566154")
+        );
+        let mut reports = build_reports(vec![serde_json::json!({
+            "END_DATE": "2026-09-30 00:00:00",
+            "UPDATE_DATE": "2026-10-31 00:00:00",
+            "HOLDER_RANK": 1,
+            "HOLDER_NAME": "新进股东",
+            "HOLDER_NEWTYPE": "其他",
+            "FREE_HOLDNUM_RATIO": 1.2,
+            "HOLD_NUM": 12000000.0,
+            "HOLD_NUM_CHANGE": "新进"
+        })]);
+        reports.insert(
+            1,
+            ReportSnapshot {
+                report_date: "2026-06-30".to_string(),
+                notice_date: None,
+                holding_ratio: Some(1.0),
+                top_holder_ratio: Some(1.0),
+                institution_ratio: None,
+                top_holder_type: String::new(),
+                holders: vec![HolderRow {
+                    rank: 1,
+                    name: "另一股东".to_string(),
+                    holder_type: "其他".to_string(),
+                    ratio: Some(1.0),
+                    shares: Some(10_000_000.0),
+                    change: None,
+                }],
+            },
+        );
+        reports[0].holders[0].change = Some("-0.187".to_string());
+        recompute_holder_changes(&mut reports);
+        assert_eq!(reports[0].holders[0].change.as_deref(), Some("新进"));
+    }
+
+    #[test]
+    fn normalizes_cached_holder_info_changes() {
+        let mut info = build_cninfo_fallback_holders(&[CninfoHolderReport {
+            report_date: "2026-09-30".to_string(),
+            holder_count: Some(100000.0),
+            holder_count_change: Some(-5.0),
+            rows: vec![crate::market::cninfo::CninfoHolderRow {
+                rank: 1,
+                name: "某股东".to_string(),
+                shares: Some(850.0),
+                ratio: Some(1.7),
+                holder_type: "流通A股".to_string(),
+                change: "-0.15".to_string(),
+            }],
+        }])
+        .expect("fallback info");
+        info.reports.push(HolderReport {
+            report_date: "2026-06-30".to_string(),
+            notice_date: None,
+            holding_ratio: Some(2.0),
+            holding_ratio_change: None,
+            top_holder_ratio: Some(2.0),
+            institution_ratio: Some(2.0),
+            top_holder_type: "流通A股".to_string(),
+            holder_count: Some(110000.0),
+            holder_count_change: None,
+            holders: vec![HolderRow {
+                rank: 1,
+                name: "某股东".to_string(),
+                holder_type: "流通A股".to_string(),
+                ratio: Some(2.0),
+                shares: Some(1000.0),
+                change: None,
+            }],
+        });
+        info.holders = info.reports[0].holders.clone();
+        info.holders[0].change = Some("-0.15".to_string());
+        normalize_holder_info_changes(&mut info);
+        assert_eq!(info.reports[0].holders[0].change.as_deref(), Some("-150"));
+        assert_eq!(info.holders[0].change.as_deref(), Some("-150"));
     }
 
     #[test]
