@@ -29,7 +29,7 @@ use alerts::{
 use company::{api_company, api_company_person};
 use events::{api_events, api_events_poll, api_events_run};
 use holders::api_holders;
-use market::{api_kline, api_leaders, api_quote};
+use market::{api_intraday, api_kline, api_leaders, api_quote};
 use notes::{
     api_note_add, api_note_pin, api_note_pin_limit, api_note_remove, api_note_update, api_notes,
     api_set_note_pin_limit,
@@ -85,6 +85,7 @@ pub fn router() -> Router<AppState> {
         .route("/company", get(index))
         .route("/assets/echarts.min.js", get(echarts_js))
         .route("/api/kline", get(api_kline))
+        .route("/api/intraday", get(api_intraday))
         .route("/api/quote", get(api_quote))
         .route("/api/company", get(api_company))
         .route("/api/company/person", get(api_company_person))

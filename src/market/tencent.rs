@@ -27,6 +27,9 @@ pub(crate) async fn fetch_tencent_market_data(
     with_quote: bool,
 ) -> Result<MarketData, String> {
     if matches!(symbol.market, Market::HongKong | Market::Us) && period.is_intraday() {
+        if symbol.market == Market::HongKong && period == Period::Min1 {
+            return fetch_tencent_hk_minute(http, symbol, limit, with_quote).await;
+        }
         return Err("腾讯接口暂不支持港股/美股分钟K线".to_string());
     }
     if symbol.tencent_symbols.is_empty() {
@@ -85,6 +88,103 @@ pub(crate) async fn fetch_tencent_market_data(
     }
     align_bar_times(&mut data.bars, symbol.market, period, data.quote.as_ref());
     Ok(data)
+}
+
+async fn fetch_tencent_hk_minute(
+    http: &reqwest::Client,
+    symbol: &crate::model::SymbolInfo,
+    limit: usize,
+    with_quote: bool,
+) -> Result<MarketData, String> {
+    let code = symbol
+        .tencent_symbols
+        .first()
+        .ok_or_else(|| "腾讯行情缺少股票代码".to_string())?;
+    let url = format!("https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={code}");
+    let bytes = fetch_url(http, &url).await?;
+    let text = std::str::from_utf8(&bytes).map_err(|error| format!("解析腾讯分时失败: {error}"))?;
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| format!("解析腾讯分时失败: {error}"))?;
+    let code_num = value.get("code").and_then(Value::as_i64).unwrap_or(-1);
+    if code_num != 0 {
+        let message = value.get("msg").and_then(Value::as_str).unwrap_or("未知错误");
+        return Err(format!("腾讯分时接口提示: {message}"));
+    }
+    let node = value
+        .get("data")
+        .and_then(Value::as_object)
+        .and_then(|data| data.get(code))
+        .and_then(Value::as_object)
+        .ok_or_else(|| "腾讯分时接口未返回该代码数据".to_string())?;
+    let payload = node
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "腾讯分时接口未返回分时数据".to_string())?;
+    let date = payload.get("date").and_then(Value::as_str).unwrap_or("");
+    let rows = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "腾讯分时接口未返回分时序列".to_string())?;
+    let bars = parse_minute_bars(date, rows, limit);
+    if bars.is_empty() {
+        return Err("该代码暂无有效分时数据".to_string());
+    }
+    let quote = parse_tencent_quote(node, code, Market::HongKong);
+    let name = quote
+        .as_ref()
+        .map(|quote| quote.name.clone())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "未知名称".to_string());
+    Ok(MarketData {
+        name,
+        bars,
+        quote: if with_quote { quote } else { None },
+        source: "tencent",
+        verification: None,
+    })
+}
+
+fn parse_minute_bars(date: &str, rows: &[Value], limit: usize) -> Vec<KlineBar> {
+    if date.is_empty() {
+        return Vec::new();
+    }
+    let mut bars = Vec::new();
+    let mut previous_volume = 0.0;
+    let mut previous_amount = 0.0;
+    for row in rows {
+        let Some(line) = row.as_str() else {
+            continue;
+        };
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 4 {
+            continue;
+        }
+        let (Ok(price), Ok(cumulative_volume), Ok(cumulative_amount)) = (
+            parts[1].parse::<f64>(),
+            parts[2].parse::<f64>(),
+            parts[3].parse::<f64>(),
+        ) else {
+            continue;
+        };
+        let volume = (cumulative_volume - previous_volume).max(0.0);
+        let amount = (cumulative_amount - previous_amount).max(0.0);
+        previous_volume = cumulative_volume;
+        previous_amount = cumulative_amount;
+        let Some((time_ms, label)) = parse_tencent_time(&format!("{date}{}", parts[0])) else {
+            continue;
+        };
+        bars.push(KlineBar {
+            time_ms,
+            label,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+            volume,
+            amount,
+        });
+    }
+    clean_bars(bars, limit)
 }
 
 async fn fetch_tencent(
@@ -453,6 +553,26 @@ fn parse_tencent_bars(array: &[Value]) -> Vec<KlineBar> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parses_hk_minute_rows() {
+        let rows = vec![
+            json!("0930 350.000 315488 110429859.12"),
+            json!("0931 352.200 837462 293531591.52"),
+            json!("bad row"),
+        ];
+        let bars = parse_minute_bars("20261231", &rows, 10);
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].label, "2026-12-31 09:30");
+        assert_eq!(bars[0].close, 350.0);
+        assert_eq!(bars[0].volume, 315_488.0);
+        assert!((bars[0].amount - 110_429_859.12).abs() < 1e-6);
+        assert_eq!(bars[1].label, "2026-12-31 09:31");
+        assert_eq!(bars[1].close, 352.2);
+        assert_eq!(bars[1].volume, 837_462.0 - 315_488.0);
+        assert!((bars[1].amount - (293_531_591.52 - 110_429_859.12)).abs() < 1e-6);
+        assert!(parse_minute_bars("", &rows, 10).is_empty());
+    }
 
     #[test]
     fn parses_tencent_bars_and_quote() {

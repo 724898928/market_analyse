@@ -27,6 +27,7 @@ struct ReportSnapshot {
     report_date: String,
     notice_date: Option<String>,
     holding_ratio: Option<f64>,
+    float_shares: Option<f64>,
     top_holder_ratio: Option<f64>,
     institution_ratio: Option<f64>,
     top_holder_type: String,
@@ -163,6 +164,13 @@ pub(crate) async fn fetch_eastmoney_holders(
             (Some(now), Some(prev)) => Some(now - prev),
             _ => None,
         };
+        let prev_float_shares = reports
+            .get(index + 1)
+            .and_then(|older| older.float_shares);
+        let float_shares_change = match (report.float_shares, prev_float_shares) {
+            (Some(now), Some(prev)) => Some(now - prev),
+            _ => None,
+        };
         let mut holder_count = holdernum.map(|item| item.1);
         let mut holder_count_change = holdernum.and_then(|item| item.2);
         if let Some(official) = cninfo_reports
@@ -201,6 +209,8 @@ pub(crate) async fn fetch_eastmoney_holders(
             notice_date: report.notice_date.clone(),
             holding_ratio: report.holding_ratio,
             holding_ratio_change: ratio_change,
+            float_shares: report.float_shares,
+            float_shares_change,
             top_holder_ratio: report.top_holder_ratio,
             institution_ratio: report.institution_ratio,
             top_holder_type: report.top_holder_type.clone(),
@@ -251,6 +261,8 @@ pub(crate) async fn fetch_eastmoney_holders(
             let report = report_at(&reports, date);
             let ratio_change = report
                 .and_then(|item| ratio_change_for(&item.report_date, &reports));
+            let float_shares_change = report
+                .and_then(|item| float_shares_change_for(&item.report_date, &reports));
             timeline.push(make_point(
                 date.clone(),
                 report,
@@ -258,6 +270,7 @@ pub(crate) async fn fetch_eastmoney_holders(
                 Some(inflow5),
                 Some(main5),
                 ratio_change,
+                float_shares_change,
             ));
         }
     } else {
@@ -271,6 +284,8 @@ pub(crate) async fn fetch_eastmoney_holders(
             let report = report_at(&reports, &date);
             let ratio_change = report
                 .and_then(|item| ratio_change_for(&item.report_date, &reports));
+            let float_shares_change = report
+                .and_then(|item| float_shares_change_for(&item.report_date, &reports));
             timeline.push(make_point(
                 date.clone(),
                 report,
@@ -278,6 +293,7 @@ pub(crate) async fn fetch_eastmoney_holders(
                 None,
                 None,
                 ratio_change,
+                float_shares_change,
             ));
         }
     }
@@ -296,11 +312,13 @@ pub(crate) async fn fetch_eastmoney_holders(
             }
         }
     }
+    ensure_report_timeline_points(&mut timeline, &report_details);
 
     let latest = timeline.last().cloned().unwrap_or_default();
     let latest_report = &reports[0];
     let latest_holder_count = report_details[0].holder_count;
     let latest_holder_count_change = report_details[0].holder_count_change;
+    let latest_float_shares_change = report_details[0].float_shares_change;
     let (main_net_inflow, main_net_ratio) = flows
         .last()
         .map(|(_, inflow, ratio)| (Some(*inflow), Some(*ratio)))
@@ -317,6 +335,8 @@ pub(crate) async fn fetch_eastmoney_holders(
         timeline,
         reports: report_details,
         holding_ratio: latest_report.holding_ratio.or(latest.holding_ratio),
+        float_shares: latest_report.float_shares.or(latest.float_shares),
+        float_shares_change: latest_float_shares_change.or(latest.float_shares_change),
         top_holder_ratio: latest_report
             .top_holder_ratio
             .or(latest.top_holder_ratio),
@@ -359,6 +379,7 @@ fn apply_cninfo_holder_reports(
             detailed_done = true;
             let em_rows = reports[index].holders.clone();
             let em_holding_ratio = reports[index].holding_ratio;
+            let em_float_shares = reports[index].float_shares;
             let em_top_holder_ratio = reports[index].top_holder_ratio;
             if detail_report {
                 for (position, official_row) in official_rows.iter().enumerate() {
@@ -467,12 +488,16 @@ fn apply_cninfo_holder_reports(
             let merged_rows = merge_holder_rows(&official_rows, &em_rows);
             reports[index].holders = merged_rows;
             recompute_snapshot(&mut reports[index]);
+            if em_float_shares.is_some() {
+                reports[index].float_shares = em_float_shares;
+            }
         } else {
             official_only_dates += 1;
             let mut snapshot = ReportSnapshot {
                 report_date: official.report_date.clone(),
                 notice_date: None,
                 holding_ratio: None,
+                float_shares: None,
                 top_holder_ratio: None,
                 institution_ratio: None,
                 top_holder_type: String::new(),
@@ -573,8 +598,41 @@ pub(crate) fn normalize_holder_info_changes(info: &mut HolderInfo) {
         let previous = tail.first().map(|item| item.holders.as_slice());
         apply_share_changes(&mut report.holders, previous);
     }
+    let float_values: Vec<Option<f64>> = info
+        .reports
+        .iter()
+        .map(|report| {
+            report
+                .float_shares
+                .or_else(|| implied_float_shares(&report.holders))
+        })
+        .collect();
+    for (index, report) in info.reports.iter_mut().enumerate() {
+        let float_shares = float_values[index];
+        report.float_shares = float_shares;
+        report.float_shares_change = match (
+            float_shares,
+            float_values.get(index + 1).copied().flatten(),
+        ) {
+            (Some(now), Some(prev)) => Some(now - prev),
+            _ => None,
+        };
+    }
+    for point in &mut info.timeline {
+        if let Some(report) = point
+            .report_date
+            .as_deref()
+            .and_then(|date| info.reports.iter().find(|report| report.report_date == date))
+        {
+            point.float_shares = report.float_shares;
+            point.float_shares_change = report.float_shares_change;
+        }
+    }
+    ensure_report_timeline_points(&mut info.timeline, &info.reports);
     if let Some(latest) = info.reports.first() {
         info.holders = latest.holders.clone();
+        info.float_shares = latest.float_shares;
+        info.float_shares_change = latest.float_shares_change;
     }
 }
 
@@ -629,6 +687,7 @@ fn recompute_snapshot(report: &mut ReportSnapshot) {
     report.holders.sort_by_key(|row| row.rank);
     report.holders.truncate(10);
     report.holding_ratio = sum_ratios(&report.holders);
+    report.float_shares = implied_float_shares(&report.holders);
     report.top_holder_ratio = report.holders.first().and_then(|row| row.ratio);
     report.institution_ratio = sum_ratios(
         &report
@@ -656,6 +715,7 @@ fn build_cninfo_fallback_holders(
                 report_date: report.report_date.clone(),
                 notice_date: None,
                 holding_ratio: None,
+                float_shares: None,
                 top_holder_ratio: None,
                 institution_ratio: None,
                 top_holder_type: String::new(),
@@ -683,11 +743,20 @@ fn build_cninfo_fallback_holders(
             (Some(now), Some(prev)) => Some(now - prev),
             _ => None,
         };
+        let prev_float_shares = snapshots
+            .get(index + 1)
+            .and_then(|older| older.float_shares);
+        let float_shares_change = match (report.float_shares, prev_float_shares) {
+            (Some(now), Some(prev)) => Some(now - prev),
+            _ => None,
+        };
         details.push(HolderReport {
             report_date: report.report_date.clone(),
             notice_date: None,
             holding_ratio: report.holding_ratio,
             holding_ratio_change: ratio_change,
+            float_shares: report.float_shares,
+            float_shares_change,
             top_holder_ratio: report.top_holder_ratio,
             institution_ratio: report.institution_ratio,
             top_holder_type: report.top_holder_type.clone(),
@@ -707,6 +776,7 @@ fn build_cninfo_fallback_holders(
                 .map(|count| (report.report_date.clone(), count, item.holder_count_change))
         });
         let ratio_change = ratio_change_for(&report.report_date, &snapshots);
+        let float_shares_change = float_shares_change_for(&report.report_date, &snapshots);
         timeline.push(make_point(
             report.report_date.clone(),
             Some(report),
@@ -714,6 +784,7 @@ fn build_cninfo_fallback_holders(
             None,
             None,
             ratio_change,
+            float_shares_change,
         ));
     }
     let latest = timeline.last().cloned().unwrap_or_default();
@@ -731,6 +802,8 @@ fn build_cninfo_fallback_holders(
         timeline,
         reports: details,
         holding_ratio: latest_report.holding_ratio,
+        float_shares: latest_report.float_shares.or(latest.float_shares),
+        float_shares_change: latest.float_shares_change,
         top_holder_ratio: latest_report.top_holder_ratio,
         institution_ratio: latest_report.institution_ratio,
         top_holder_type: latest_report.top_holder_type.clone(),
@@ -797,9 +870,11 @@ fn build_reports(rows: Vec<Value>) -> Vec<ReportSnapshot> {
                     .cloned()
                     .collect::<Vec<_>>(),
             );
+            let float_shares = implied_float_shares(&holders);
             ReportSnapshot {
                 notice_date,
                 holding_ratio: sum_ratios(&holders),
+                float_shares,
                 top_holder_ratio: holders.first().and_then(|row| row.ratio),
                 institution_ratio,
                 top_holder_type: holders
@@ -813,6 +888,51 @@ fn build_reports(rows: Vec<Value>) -> Vec<ReportSnapshot> {
         .collect();
     reports.sort_by(|a, b| b.report_date.cmp(&a.report_date));
     reports
+}
+
+fn ensure_report_timeline_points(timeline: &mut Vec<HolderPoint>, reports: &[HolderReport]) {
+    for report in reports {
+        let date = report
+            .notice_date
+            .clone()
+            .unwrap_or_else(|| report.report_date.clone());
+        let covered = timeline
+            .iter()
+            .any(|point| point.report_date.as_deref() == Some(report.report_date.as_str()));
+        if covered || timeline.iter().any(|point| point.date == date) {
+            continue;
+        }
+        let (dealer_type, dealer_basis) = classify_dealer(
+            report.holding_ratio,
+            report.institution_ratio,
+            report.top_holder_ratio,
+            &report.top_holder_type,
+            report.holder_count,
+            report.holder_count_change,
+            None,
+            Some(report.report_date.as_str()),
+            report.notice_date.as_deref(),
+        );
+        timeline.push(HolderPoint {
+            date,
+            dealer_type,
+            dealer_basis,
+            holding_ratio: report.holding_ratio,
+            holding_ratio_change: report.holding_ratio_change,
+            float_shares: report.float_shares,
+            float_shares_change: report.float_shares_change,
+            top_holder_ratio: report.top_holder_ratio,
+            institution_ratio: report.institution_ratio,
+            top_holder_type: report.top_holder_type.clone(),
+            holder_count: report.holder_count,
+            holder_count_change: report.holder_count_change,
+            main_net_inflow: None,
+            main_net_ratio: None,
+            report_date: Some(report.report_date.clone()),
+            notice_date: report.notice_date.clone(),
+        });
+    }
+    timeline.sort_by(|a, b| a.date.cmp(&b.date));
 }
 
 fn effective_date(report: &ReportSnapshot) -> &str {
@@ -839,6 +959,13 @@ fn ratio_change_for(report_date: &str, reports: &[ReportSnapshot]) -> Option<f64
     Some(now - prev)
 }
 
+fn float_shares_change_for(report_date: &str, reports: &[ReportSnapshot]) -> Option<f64> {
+    let index = reports.iter().position(|item| item.report_date == report_date)?;
+    let now = reports[index].float_shares?;
+    let prev = reports.get(index + 1)?.float_shares?;
+    Some(now - prev)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn make_point(
     date: String,
@@ -847,6 +974,7 @@ fn make_point(
     main_net_inflow: Option<f64>,
     main_net_ratio: Option<f64>,
     holding_ratio_change: Option<f64>,
+    float_shares_change: Option<f64>,
 ) -> HolderPoint {
     let (dealer_type, dealer_basis) = classify_dealer(
         report.and_then(|item| item.holding_ratio),
@@ -865,6 +993,8 @@ fn make_point(
         dealer_basis,
         holding_ratio: report.and_then(|item| item.holding_ratio),
         holding_ratio_change,
+        float_shares: report.and_then(|item| item.float_shares),
+        float_shares_change,
         top_holder_ratio: report.and_then(|item| item.top_holder_ratio),
         institution_ratio: report.and_then(|item| item.institution_ratio),
         top_holder_type: report.map(|item| item.top_holder_type.clone()).unwrap_or_default(),
@@ -918,6 +1048,25 @@ fn sum_ratios(rows: &[HolderRow]) -> Option<f64> {
     } else {
         None
     }
+}
+
+fn implied_float_shares(rows: &[HolderRow]) -> Option<f64> {
+    let mut share_sum = 0.0;
+    let mut ratio_sum = 0.0;
+    let mut counted = 0usize;
+    for row in rows {
+        if let (Some(shares), Some(ratio)) = (row.shares, row.ratio)
+            && shares > 0.0
+            && ratio > 0.0
+        {
+            share_sum += shares;
+            ratio_sum += ratio;
+            counted += 1;
+        }
+    }
+    (counted > 0 && ratio_sum > 0.0)
+        .then(|| share_sum / ratio_sum * 100.0)
+        .filter(|value| value.is_finite() && *value > 0.0)
 }
 
 fn is_institution(holder_type: &str, name: &str) -> bool {
@@ -1113,6 +1262,98 @@ mod tests {
     }
 
     #[test]
+    fn fills_timeline_report_points_when_flow_data_is_sparse() {
+        let reports = vec![
+            HolderReport {
+                report_date: "2026-09-30".to_string(),
+                notice_date: Some("2026-10-31".to_string()),
+                holding_ratio: Some(70.0),
+                holder_count: Some(150_000.0),
+                ..Default::default()
+            },
+            HolderReport {
+                report_date: "2026-06-30".to_string(),
+                notice_date: Some("2026-08-28".to_string()),
+                holding_ratio: Some(71.0),
+                holder_count: Some(160_000.0),
+                ..Default::default()
+            },
+            HolderReport {
+                report_date: "2026-03-31".to_string(),
+                notice_date: Some("2026-04-30".to_string()),
+                holding_ratio: Some(72.0),
+                ..Default::default()
+            },
+        ];
+        let mut timeline = vec![HolderPoint {
+            date: "2026-12-31".to_string(),
+            dealer_type: "主力进场".to_string(),
+            holding_ratio: Some(70.0),
+            main_net_inflow: Some(10.0),
+            main_net_ratio: Some(5.0),
+            report_date: Some("2026-09-30".to_string()),
+            notice_date: Some("2026-10-31".to_string()),
+            ..Default::default()
+        }];
+        ensure_report_timeline_points(&mut timeline, &reports);
+        assert_eq!(timeline.len(), 3);
+        assert_eq!(
+            timeline.iter().map(|point| point.date.as_str()).collect::<Vec<_>>(),
+            vec!["2026-04-30", "2026-08-28", "2026-12-31"]
+        );
+        let latest_flow = timeline.last().expect("latest flow point");
+        assert_eq!(latest_flow.report_date.as_deref(), Some("2026-09-30"));
+        assert_eq!(latest_flow.main_net_ratio, Some(5.0));
+        let older = timeline
+            .iter()
+            .find(|point| point.report_date.as_deref() == Some("2026-06-30"))
+            .expect("older report point");
+        assert_eq!(older.notice_date.as_deref(), Some("2026-08-28"));
+        assert_eq!(older.holder_count, Some(160_000.0));
+        assert_eq!(older.holding_ratio, Some(71.0));
+    }
+
+    #[test]
+    fn normalizes_sparse_cached_timeline_from_reports() {
+        let mut info = HolderInfo {
+            reports: vec![
+                HolderReport {
+                    report_date: "2026-09-30".to_string(),
+                    notice_date: Some("2026-10-31".to_string()),
+                    float_shares: Some(1000.0),
+                    ..Default::default()
+                },
+                HolderReport {
+                    report_date: "2026-06-30".to_string(),
+                    notice_date: Some("2026-08-28".to_string()),
+                    float_shares: Some(900.0),
+                    ..Default::default()
+                },
+            ],
+            timeline: vec![HolderPoint {
+                date: "2026-12-31".to_string(),
+                report_date: Some("2026-09-30".to_string()),
+                notice_date: Some("2026-10-31".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        normalize_holder_info_changes(&mut info);
+        assert_eq!(info.timeline.len(), 2);
+        assert_eq!(
+            info.timeline.iter().map(|point| point.date.as_str()).collect::<Vec<_>>(),
+            vec!["2026-08-28", "2026-12-31"]
+        );
+        let older = info
+            .timeline
+            .iter()
+            .find(|point| point.report_date.as_deref() == Some("2026-06-30"))
+            .expect("older report point");
+        assert_eq!(older.float_shares, Some(900.0));
+        assert_eq!(older.notice_date.as_deref(), Some("2026-08-28"));
+    }
+
+    #[test]
     fn prefers_cninfo_holder_rows_and_compares_metrics() {
         let mut reports = build_reports(vec![serde_json::json!({
             "END_DATE": "2026-09-30 00:00:00",
@@ -1144,6 +1385,8 @@ mod tests {
         assert_eq!(reports[0].holders[0].holder_type, "其他");
         assert_eq!(reports[0].holders[0].ratio, Some(40.0));
         assert_eq!(reports[0].holding_ratio, Some(40.0));
+        let float_shares = reports[0].float_shares.expect("float shares");
+        assert!((float_shares - 1000.0 / 30.0 * 100.0).abs() < 1e-6);
 
         let verification = _builder.finish();
         assert!(
@@ -1217,6 +1460,7 @@ mod tests {
                 report_date: "2026-06-30".to_string(),
                 notice_date: None,
                 holding_ratio: Some(1.0),
+                float_shares: None,
                 top_holder_ratio: Some(1.0),
                 institution_ratio: None,
                 top_holder_type: String::new(),
@@ -1256,6 +1500,8 @@ mod tests {
             notice_date: None,
             holding_ratio: Some(2.0),
             holding_ratio_change: None,
+            float_shares: None,
+            float_shares_change: None,
             top_holder_ratio: Some(2.0),
             institution_ratio: Some(2.0),
             top_holder_type: "流通A股".to_string(),
@@ -1272,9 +1518,94 @@ mod tests {
         });
         info.holders = info.reports[0].holders.clone();
         info.holders[0].change = Some("-0.15".to_string());
+        info.reports[0].float_shares = None;
+        info.reports[0].float_shares_change = None;
+        info.timeline[0].float_shares = None;
+        info.timeline[0].float_shares_change = None;
+        info.float_shares = None;
+        info.float_shares_change = None;
         normalize_holder_info_changes(&mut info);
         assert_eq!(info.reports[0].holders[0].change.as_deref(), Some("-150"));
         assert_eq!(info.holders[0].change.as_deref(), Some("-150"));
+        let latest_float = info.reports[0].float_shares.expect("latest float shares");
+        assert!((latest_float - 50_000.0).abs() < 1e-6);
+        assert!(info.reports[0]
+            .float_shares_change
+            .is_some_and(|value| value.abs() < 1e-6));
+        let latest_point = info
+            .timeline
+            .iter()
+            .find(|point| point.report_date.as_deref() == Some("2026-09-30"))
+            .expect("latest point");
+        let point_float = latest_point.float_shares.expect("point float shares");
+        assert!((point_float - 50_000.0).abs() < 1e-6);
+        assert!(latest_point
+            .float_shares_change
+            .is_some_and(|value| value.abs() < 1e-6));
+        assert!(
+            info.timeline
+                .iter()
+                .any(|point| point.report_date.as_deref() == Some("2026-06-30"))
+        );
+        assert!(info
+            .float_shares
+            .is_some_and(|value| (value - 50_000.0).abs() < 1e-6));
+        assert!(info
+            .float_shares_change
+            .is_some_and(|value| value.abs() < 1e-6));
+    }
+
+    #[test]
+    fn derives_float_shares_total_change_from_holder_ratios() {
+        let reports = build_reports(vec![
+            serde_json::json!({
+                "END_DATE": "2026-09-30 00:00:00",
+                "UPDATE_DATE": "2026-10-31 00:00:00",
+                "HOLDER_RANK": 1,
+                "HOLDER_NAME": "甲公司",
+                "HOLDER_NEWTYPE": "其他",
+                "FREE_HOLDNUM_RATIO": 20.0,
+                "HOLD_NUM": 600.0,
+                "HOLD_NUM_CHANGE": "不变"
+            }),
+            serde_json::json!({
+                "END_DATE": "2026-09-30 00:00:00",
+                "UPDATE_DATE": "2026-10-31 00:00:00",
+                "HOLDER_RANK": 2,
+                "HOLDER_NAME": "乙公司",
+                "HOLDER_NEWTYPE": "其他",
+                "FREE_HOLDNUM_RATIO": 10.0,
+                "HOLD_NUM": 300.0,
+                "HOLD_NUM_CHANGE": "不变"
+            }),
+            serde_json::json!({
+                "END_DATE": "2026-09-30 00:00:00",
+                "UPDATE_DATE": "2026-10-31 00:00:00",
+                "HOLDER_RANK": 3,
+                "HOLDER_NAME": "无持股数股东",
+                "HOLDER_NEWTYPE": "其他",
+                "FREE_HOLDNUM_RATIO": 5.0,
+                "HOLD_NUM_CHANGE": "不变"
+            }),
+            serde_json::json!({
+                "END_DATE": "2026-06-30 00:00:00",
+                "UPDATE_DATE": "2026-07-31 00:00:00",
+                "HOLDER_RANK": 1,
+                "HOLDER_NAME": "甲公司",
+                "HOLDER_NEWTYPE": "其他",
+                "FREE_HOLDNUM_RATIO": 25.0,
+                "HOLD_NUM": 500.0,
+                "HOLD_NUM_CHANGE": "不变"
+            }),
+        ]);
+        assert_eq!(reports.len(), 2);
+        let latest = reports[0].float_shares.expect("latest float shares");
+        let older = reports[1].float_shares.expect("older float shares");
+        assert!((latest - 3000.0).abs() < 1e-6);
+        assert!((older - 2000.0).abs() < 1e-6);
+        let change = float_shares_change_for("2026-09-30", &reports).expect("float change");
+        assert!((change - 1000.0).abs() < 1e-6);
+        assert_eq!(float_shares_change_for("2026-06-30", &reports), None);
     }
 
     #[test]

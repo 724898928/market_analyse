@@ -1,8 +1,218 @@
-use chrono::NaiveDateTime;
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use serde_json::{Map, Value};
 
 use crate::market::util::{value_as_f64, value_as_string};
 use crate::model::{KlineBar, Market, Period, Quote, QuoteLevel};
+
+pub(crate) fn append_quote_bar(
+    bars: &mut Vec<KlineBar>,
+    quote: &Quote,
+    market: Market,
+    period: Period,
+    adjust: u8,
+    source: &str,
+    limit: usize,
+) -> bool {
+    if period != Period::Day || bars.is_empty() {
+        return false;
+    }
+    let Some(datetime) = quote.time.as_deref().and_then(parse_quote_datetime) else {
+        return false;
+    };
+    let quote_date = datetime.date();
+    let Some(last_date) = bars.last().and_then(bar_date) else {
+        return false;
+    };
+    if quote_date <= last_date {
+        return false;
+    }
+
+    let positive = |value: Option<f64>| value.filter(|value| value.is_finite() && *value > 0.0);
+    let (Some(close), Some(open), Some(high), Some(low)) = (
+        positive(quote.price),
+        positive(quote.open),
+        positive(quote.high),
+        positive(quote.low),
+    ) else {
+        return false;
+    };
+    let Some(volume) = positive(quote.volume) else {
+        return false;
+    };
+    let volume = if source == "ths" && quote.volume_unit.as_deref() != Some("股") {
+        volume * 100.0
+    } else {
+        volume
+    };
+
+    let factor = if adjust == 0 || market != Market::AShare {
+        1.0
+    } else {
+        let last_close = bars.last().map(|bar| bar.close).unwrap_or_default();
+        let prev_close = quote.prev_close.unwrap_or_default();
+        if last_close.is_finite()
+            && prev_close.is_finite()
+            && last_close > 0.0
+            && prev_close > 0.0
+        {
+            last_close / prev_close
+        } else {
+            1.0
+        }
+    };
+    if !factor.is_finite() || factor <= 0.0 {
+        return false;
+    }
+    let open = open * factor;
+    let close = close * factor;
+    let high = (high * factor).max(open).max(close);
+    let low = (low * factor).min(open).min(close);
+
+    let Some(midnight) = quote_date
+        .and_hms_opt(0, 0, 0)
+        .map(|value| value.and_utc().timestamp_millis())
+    else {
+        return false;
+    };
+    let close_minutes = match market {
+        Market::AShare => 15 * 60,
+        Market::HongKong | Market::Us => 16 * 60,
+    };
+    let time_ms = datetime
+        .and_utc()
+        .timestamp_millis()
+        .clamp(midnight, midnight + close_minutes * 60_000);
+    let amount = quote
+        .amount
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .unwrap_or(0.0);
+
+    bars.push(KlineBar {
+        time_ms,
+        label: quote_date.format("%Y-%m-%d").to_string(),
+        open,
+        high,
+        low,
+        close,
+        volume,
+        amount,
+    });
+    if limit > 0 && bars.len() > limit {
+        let excess = bars.len() - limit;
+        bars.drain(..excess);
+    }
+    true
+}
+
+fn period_group(period: Period, date: NaiveDate) -> Option<(i32, u32)> {
+    match period {
+        Period::Week => {
+            let week = date.iso_week();
+            Some((week.year(), week.week()))
+        }
+        Period::Month => Some((date.year(), date.month())),
+        _ => None,
+    }
+}
+
+fn stale_period_date(period: Period, bars: &[KlineBar], quote: &Quote) -> Option<NaiveDate> {
+    if bars.is_empty() {
+        return None;
+    }
+    let quote_date = quote
+        .time
+        .as_deref()
+        .and_then(parse_quote_datetime)
+        .map(|datetime| datetime.date())?;
+    let last_date = bars.last().and_then(bar_date)?;
+    let quote_group = period_group(period, quote_date)?;
+    let last_group = period_group(period, last_date)?;
+    (quote_date > last_date && quote_group >= last_group).then_some(quote_date)
+}
+
+pub(crate) fn needs_period_bar(bars: &[KlineBar], quote: Option<&Quote>, period: Period) -> bool {
+    quote
+        .and_then(|quote| stale_period_date(period, bars, quote))
+        .is_some()
+}
+
+fn aggregate_period_bars(
+    daily: &[KlineBar],
+    period: Period,
+    quote_date: NaiveDate,
+) -> Option<KlineBar> {
+    let target = period_group(period, quote_date)?;
+    let matching: Vec<&KlineBar> = daily
+        .iter()
+        .filter(|bar| {
+            bar_date(bar).is_some_and(|date| {
+                date <= quote_date && period_group(period, date) == Some(target)
+            })
+        })
+        .collect();
+    let first = matching.first()?;
+    let last = matching.last()?;
+    if bar_date(last) != Some(quote_date) {
+        return None;
+    }
+    Some(KlineBar {
+        time_ms: last.time_ms,
+        label: last.label.clone(),
+        open: first.open,
+        high: matching
+            .iter()
+            .map(|bar| bar.high)
+            .fold(f64::NEG_INFINITY, f64::max),
+        low: matching
+            .iter()
+            .map(|bar| bar.low)
+            .fold(f64::INFINITY, f64::min),
+        close: last.close,
+        volume: matching.iter().map(|bar| bar.volume).sum(),
+        amount: matching.iter().map(|bar| bar.amount).sum(),
+    })
+}
+
+pub(crate) fn append_period_bar_from_daily(
+    bars: &mut Vec<KlineBar>,
+    daily: &[KlineBar],
+    quote: &Quote,
+    period: Period,
+    limit: usize,
+) -> bool {
+    let Some(quote_date) = stale_period_date(period, bars, quote) else {
+        return false;
+    };
+    let Some(aggregated) = aggregate_period_bars(daily, period, quote_date) else {
+        return false;
+    };
+    let quote_group = period_group(period, quote_date);
+    let last_group = bars
+        .last()
+        .and_then(bar_date)
+        .and_then(|date| period_group(period, date));
+    if quote_group == last_group
+        && let Some(last) = bars.last_mut()
+    {
+        *last = aggregated;
+        return true;
+    }
+    bars.push(aggregated);
+    if limit > 0 && bars.len() > limit {
+        let excess = bars.len() - limit;
+        bars.drain(..excess);
+    }
+    true
+}
+
+fn bar_date(bar: &KlineBar) -> Option<NaiveDate> {
+    bar.label
+        .get(..10)
+        .and_then(|label| NaiveDate::parse_from_str(label, "%Y-%m-%d").ok())
+        .or_else(|| {
+            chrono::DateTime::from_timestamp_millis(bar.time_ms).map(|datetime| datetime.date_naive())
+        })
+}
 
 pub(crate) fn align_bar_times(
     bars: &mut [KlineBar],
@@ -307,5 +517,265 @@ mod tests {
         assert_eq!(limited.len(), 2);
         assert_eq!(limited[0].time_ms, 2);
         assert_eq!(limited[1].time_ms, 3);
+    }
+
+    fn previous_day_bar() -> KlineBar {
+        KlineBar {
+            time_ms: 1_798_700_000_000,
+            label: "2026-12-30".to_string(),
+            open: 11.5,
+            high: 11.9,
+            low: 11.4,
+            close: 11.75,
+            volume: 900_000.0,
+            amount: 1_000_000_000.0,
+        }
+    }
+
+    fn quote_with_time(time: &str) -> Quote {
+        Quote {
+            price: Some(11.51),
+            open: Some(11.78),
+            high: Some(11.8),
+            low: Some(11.43),
+            prev_close: Some(11.75),
+            volume: Some(657_663.0),
+            amount: Some(761_980_000.0),
+            time: Some(time.to_string()),
+            volume_unit: Some("手".to_string()),
+            ..Quote::default()
+        }
+    }
+
+    #[test]
+    fn appends_missing_today_bar_from_quote() {
+        let mut bars = vec![previous_day_bar()];
+        let quote = quote_with_time("20261231135053");
+        let appended = append_quote_bar(
+            &mut bars,
+            &quote,
+            Market::AShare,
+            Period::Day,
+            1,
+            "eastmoney",
+            300,
+        );
+        assert!(appended);
+        assert_eq!(bars.len(), 2);
+        let bar = bars.last().unwrap();
+        assert_eq!(bar.label, "2026-12-31");
+        assert_eq!(bar.open, 11.78);
+        assert_eq!(bar.high, 11.8);
+        assert_eq!(bar.low, 11.43);
+        assert_eq!(bar.close, 11.51);
+        assert_eq!(bar.volume, 657_663.0);
+        assert_eq!(bar.amount, 761_980_000.0);
+        let expected_ms = NaiveDate::from_ymd_opt(2026, 12, 31)
+            .unwrap()
+            .and_hms_opt(13, 50, 53)
+            .unwrap()
+            .and_utc()
+            .timestamp_millis();
+        assert_eq!(bar.time_ms, expected_ms);
+    }
+
+    #[test]
+    fn skips_append_when_today_bar_exists_or_quote_invalid() {
+        let mut bars = vec![previous_day_bar()];
+        let mut existing = previous_day_bar();
+        existing.label = "2026-12-31".to_string();
+        bars.push(existing);
+        let quote = quote_with_time("20261231135053");
+        assert!(!append_quote_bar(
+            &mut bars,
+            &quote,
+            Market::AShare,
+            Period::Day,
+            1,
+            "tencent",
+            300,
+        ));
+        assert_eq!(bars.len(), 2);
+
+        let mut bars = vec![previous_day_bar()];
+        let mut pre_open = quote_with_time("20261231092500");
+        pre_open.open = Some(0.0);
+        pre_open.volume = Some(0.0);
+        assert!(!append_quote_bar(
+            &mut bars,
+            &pre_open,
+            Market::AShare,
+            Period::Day,
+            1,
+            "tencent",
+            300,
+        ));
+        assert_eq!(bars.len(), 1);
+    }
+
+    #[test]
+    fn scales_missing_bar_for_adjusted_daily_kline() {
+        let mut last = previous_day_bar();
+        last.close = 21.5;
+        last.open = 21.0;
+        last.high = 21.8;
+        last.low = 20.9;
+        let mut bars = vec![last];
+        let quote = quote_with_time("20261231135053");
+        assert!(append_quote_bar(
+            &mut bars,
+            &quote,
+            Market::AShare,
+            Period::Day,
+            2,
+            "eastmoney",
+            300,
+        ));
+        let bar = bars.last().unwrap();
+        let factor = 21.5 / 11.75;
+        assert!((bar.open - 11.78 * factor).abs() < 1e-9);
+        assert!((bar.high - 11.8 * factor).abs() < 1e-9);
+        assert!((bar.low - 11.43 * factor).abs() < 1e-9);
+        assert!((bar.close - 11.51 * factor).abs() < 1e-9);
+    }
+
+    #[test]
+    fn converts_ths_quote_volume_and_trims_limit() {
+        let mut bars = vec![previous_day_bar()];
+        let quote = quote_with_time("20261231135053");
+        assert!(append_quote_bar(
+            &mut bars,
+            &quote,
+            Market::AShare,
+            Period::Day,
+            0,
+            "ths",
+            1,
+        ));
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].label, "2026-12-31");
+        assert_eq!(bars[0].volume, 65_766_300.0);
+    }
+
+    fn dated_bar(
+        label: &str,
+        open: f64,
+        high: f64,
+        low: f64,
+        close: f64,
+        volume: f64,
+    ) -> KlineBar {
+        KlineBar {
+            time_ms: 0,
+            label: label.to_string(),
+            open,
+            high,
+            low,
+            close,
+            volume,
+            amount: volume * close,
+        }
+    }
+
+    fn sample_daily_bars() -> Vec<KlineBar> {
+        vec![
+            dated_bar("2026-11-30", 1.0, 99.0, 1.0, 1.0, 9_000.0),
+            dated_bar("2026-12-01", 10.5, 10.7, 10.4, 10.6, 50.0),
+            dated_bar("2026-12-25", 10.6, 10.9, 10.5, 10.9, 75.0),
+            dated_bar("2026-12-28", 11.0, 11.2, 10.8, 11.1, 100.0),
+            dated_bar("2026-12-29", 11.1, 11.6, 11.0, 11.4, 200.0),
+            dated_bar("2026-12-30", 11.4, 11.9, 11.3, 11.75, 300.0),
+            dated_bar("2026-12-31", 11.78, 12.0, 11.43, 11.51, 400.0),
+        ]
+    }
+
+    #[test]
+    fn aggregates_missing_week_and_month_bars_from_daily() {
+        let quote = quote_with_time("20261231135053");
+        let daily = sample_daily_bars();
+
+        let mut weekly = vec![dated_bar("2026-12-25", 10.6, 10.9, 10.5, 10.9, 75.0)];
+        assert!(needs_period_bar(&weekly, Some(&quote), Period::Week));
+        assert!(append_period_bar_from_daily(
+            &mut weekly,
+            &daily,
+            &quote,
+            Period::Week,
+            300
+        ));
+        let week = weekly.last().unwrap();
+        assert_eq!(week.label, "2026-12-31");
+        assert_eq!(week.open, 11.0);
+        assert_eq!(week.high, 12.0);
+        assert_eq!(week.low, 10.8);
+        assert_eq!(week.close, 11.51);
+        assert_eq!(week.volume, 1_000.0);
+        assert!((week.amount - 11_519.0).abs() < 1e-9);
+
+        let mut monthly = vec![dated_bar("2026-11-30", 9.8, 10.2, 9.7, 10.1, 500.0)];
+        assert!(needs_period_bar(&monthly, Some(&quote), Period::Month));
+        assert!(append_period_bar_from_daily(
+            &mut monthly,
+            &daily,
+            &quote,
+            Period::Month,
+            300
+        ));
+        let month = monthly.last().unwrap();
+        assert_eq!(month.label, "2026-12-31");
+        assert_eq!(month.open, 10.5);
+        assert_eq!(month.high, 12.0);
+        assert_eq!(month.low, 10.4);
+        assert_eq!(month.close, 11.51);
+        assert_eq!(month.volume, 1_125.0);
+
+        let mut partial = vec![dated_bar("2026-12-30", 10.2, 10.8, 10.0, 10.5, 80.0)];
+        assert!(needs_period_bar(&partial, Some(&quote), Period::Month));
+        assert!(append_period_bar_from_daily(
+            &mut partial,
+            &daily,
+            &quote,
+            Period::Month,
+            1
+        ));
+        assert_eq!(partial.len(), 1);
+        assert_eq!(partial[0].label, "2026-12-31");
+        assert_eq!(partial[0].open, 10.5);
+        assert_eq!(partial[0].high, 12.0);
+        assert_eq!(partial[0].low, 10.4);
+        assert_eq!(partial[0].close, 11.51);
+        assert_eq!(partial[0].volume, 1_125.0);
+    }
+
+    #[test]
+    fn skips_period_bar_when_current_period_exists_or_daily_is_incomplete() {
+        let quote = quote_with_time("20261231135053");
+        let daily = sample_daily_bars();
+
+        let mut weekly = vec![dated_bar("2026-12-31", 10.6, 10.9, 10.5, 10.9, 75.0)];
+        assert!(!needs_period_bar(&weekly, Some(&quote), Period::Week));
+        assert!(!append_period_bar_from_daily(
+            &mut weekly,
+            &daily,
+            &quote,
+            Period::Week,
+            300
+        ));
+        assert_eq!(weekly.len(), 1);
+
+        let mut stale = vec![dated_bar("2026-12-25", 10.6, 10.9, 10.5, 10.9, 75.0)];
+        let incomplete: Vec<KlineBar> = daily
+            .into_iter()
+            .filter(|bar| bar.label != "2026-12-31")
+            .collect();
+        assert!(!append_period_bar_from_daily(
+            &mut stale,
+            &incomplete,
+            &quote,
+            Period::Week,
+            300
+        ));
+        assert_eq!(stale.len(), 1);
+        assert!(!needs_period_bar(&stale, Some(&quote), Period::Day));
     }
 }

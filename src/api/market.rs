@@ -2,7 +2,8 @@ use axum::Json;
 use axum::extract::{Query, State};
 
 use super::dto::{
-    BarOut, DerivOut, KlineQuery, KlineResponse, LeadersQuery, QuoteQuery, SeriesOut,
+    BarOut, DerivOut, IntradayQuery, IntradayResponse, KlineQuery, KlineResponse, LeadersQuery,
+    QuoteQuery, SeriesOut,
 };
 use super::holders::load_holder_info;
 use super::{ApiError, AppState, resolve_symbol_query};
@@ -126,6 +127,42 @@ fn effective_adjust(
     } else {
         (0, Some("港股/美股仅提供不复权数据".to_string()))
     }
+}
+
+pub async fn api_intraday(
+    State(state): State<AppState>,
+    Query(query): Query<IntradayQuery>,
+) -> Result<Json<IntradayResponse>, ApiError> {
+    let symbol = query
+        .symbol
+        .unwrap_or_else(|| "sh600000".to_string())
+        .trim()
+        .to_string();
+    if symbol.is_empty() {
+        return Err(ApiError::BadRequest("请输入股票名称或代码".to_string()));
+    }
+    let symbol = resolve_symbol_query(&state, &symbol).await?.symbol;
+    let source = DataSource::parse(query.source.as_deref()).map_err(ApiError::BadRequest)?;
+    let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
+    let limit = query.limit.unwrap_or(600).clamp(30, 1000);
+    let data = fetch_market_data(&state.http, &symbol_info, Period::Min1, limit, 0, source)
+        .await
+        .map_err(ApiError::Upstream)?;
+    let (bars, prev_close) = latest_intraday_view(data.bars, data.quote.as_ref());
+    if bars.is_empty() {
+        return Err(ApiError::Upstream("暂无分时数据".to_string()));
+    }
+    Ok(Json(IntradayResponse {
+        symbol,
+        name: data.name,
+        fetched_at: chrono::Local::now()
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string(),
+        source: data.source.to_string(),
+        prev_close,
+        bars: bars.into_iter().map(bar_out).collect(),
+        quote: data.quote,
+    }))
 }
 
 pub async fn api_quote(
@@ -254,18 +291,7 @@ fn build_response(
 
     let chip = chip_distribution(&bars, DEFAULT_BINS);
 
-    let out_bars = bars
-        .into_iter()
-        .map(|bar| BarOut {
-            t: bar.time_ms,
-            date: bar.label,
-            open: bar.open,
-            high: bar.high,
-            low: bar.low,
-            close: bar.close,
-            volume: bar.volume,
-        })
-        .collect();
+    let out_bars = bars.into_iter().map(bar_out).collect();
 
     Ok(KlineResponse {
         symbol,
@@ -290,4 +316,121 @@ fn build_response(
         holder,
         verification,
     })
+}
+
+fn bar_out(bar: KlineBar) -> BarOut {
+    BarOut {
+        t: bar.time_ms,
+        date: bar.label,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        volume: bar.volume,
+    }
+}
+
+fn intraday_day(bar: &KlineBar) -> String {
+    bar.label.chars().take(10).collect()
+}
+
+fn quote_matches_day(time: Option<&str>, day: &str) -> bool {
+    let quote_digits: String = time
+        .unwrap_or_default()
+        .chars()
+        .filter(|value| value.is_ascii_digit())
+        .take(8)
+        .collect();
+    let day_digits: String = day
+        .chars()
+        .filter(|value| value.is_ascii_digit())
+        .take(8)
+        .collect();
+    quote_digits.len() == 8 && quote_digits == day_digits
+}
+
+fn latest_intraday_view(
+    bars: Vec<KlineBar>,
+    quote: Option<&Quote>,
+) -> (Vec<KlineBar>, Option<f64>) {
+    let Some(last) = bars.last() else {
+        return (Vec::new(), None);
+    };
+    let day = intraday_day(last);
+    if day.is_empty() {
+        return (Vec::new(), None);
+    }
+    let valid_price = |value: f64| value.is_finite() && value > 0.0;
+    let quote_prev_close = quote
+        .filter(|quote| quote_matches_day(quote.time.as_deref(), &day))
+        .and_then(|quote| quote.prev_close)
+        .filter(|value| valid_price(*value));
+    let previous_day_close = bars
+        .iter()
+        .rev()
+        .find(|bar| intraday_day(bar) != day)
+        .map(|bar| bar.close)
+        .filter(|value| valid_price(*value));
+    let prev_close = quote_prev_close.or(previous_day_close);
+    let today = bars
+        .into_iter()
+        .filter(|bar| intraday_day(bar) == day)
+        .collect();
+    (today, prev_close)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn minute_bar(label: &str, close: f64) -> KlineBar {
+        KlineBar {
+            time_ms: 0,
+            label: label.to_string(),
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 100.0,
+            amount: 0.0,
+        }
+    }
+
+    #[test]
+    fn keeps_latest_intraday_day_and_prefers_matching_quote_prev_close() {
+        let bars = vec![
+            minute_bar("2026-12-30 14:59", 10.0),
+            minute_bar("2026-12-30 15:00", 10.2),
+            minute_bar("2026-12-31 09:31", 10.4),
+            minute_bar("2026-12-31 09:32", 10.5),
+        ];
+        let quote = Quote {
+            time: Some("20261231093200".to_string()),
+            prev_close: Some(10.25),
+            ..Quote::default()
+        };
+        let (view, prev_close) = latest_intraday_view(bars, Some(&quote));
+        assert_eq!(view.len(), 2);
+        assert_eq!(view[0].label, "2026-12-31 09:31");
+        assert_eq!(view[1].close, 10.5);
+        assert_eq!(prev_close, Some(10.25));
+    }
+
+    #[test]
+    fn uses_previous_day_close_when_quote_is_from_another_day() {
+        let bars = vec![
+            minute_bar("2026-12-30 14:59", 10.0),
+            minute_bar("2026-12-30 15:00", 10.2),
+            minute_bar("2026-12-31 09:31", 10.4),
+            minute_bar("2026-12-31 15:00", 10.5),
+        ];
+        let quote = Quote {
+            time: Some("20270101100000".to_string()),
+            prev_close: Some(10.5),
+            ..Quote::default()
+        };
+        let (view, prev_close) = latest_intraday_view(bars, Some(&quote));
+        assert_eq!(view.len(), 2);
+        assert_eq!(prev_close, Some(10.2));
+    }
 }

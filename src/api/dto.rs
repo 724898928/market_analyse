@@ -15,6 +15,13 @@ pub struct KlineQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct IntradayQuery {
+    pub symbol: Option<String>,
+    pub source: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct NoteQuery {
     pub symbol: Option<String>,
 }
@@ -107,6 +114,17 @@ pub struct KlineResponse {
     pub quote: Option<Quote>,
     pub holder: Option<HolderInfo>,
     pub verification: Option<DataVerification>,
+}
+
+#[derive(Serialize)]
+pub struct IntradayResponse {
+    pub symbol: String,
+    pub name: String,
+    pub fetched_at: String,
+    pub source: String,
+    pub prev_close: Option<f64>,
+    pub bars: Vec<BarOut>,
+    pub quote: Option<Quote>,
 }
 
 #[derive(Serialize)]

@@ -10,7 +10,7 @@ use crate::control::deriv::{derivatives_sparse, moving_average};
 use crate::market::{fetch_daily_leaders, fetch_market_bars, parse_symbol};
 use crate::model::{DataSource, KlineBar, Period};
 
-const NEAR_ZERO_RATIO: f64 = 0.001;
+const NEAR_ZERO_RATIO: f64 = 0.003;
 
 #[derive(Serialize)]
 pub struct TaskSignal {

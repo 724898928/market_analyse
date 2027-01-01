@@ -19,6 +19,10 @@ pub struct HolderPoint {
     pub dealer_basis: String,
     pub holding_ratio: Option<f64>,
     pub holding_ratio_change: Option<f64>,
+    #[serde(default)]
+    pub float_shares: Option<f64>,
+    #[serde(default)]
+    pub float_shares_change: Option<f64>,
     pub top_holder_ratio: Option<f64>,
     pub institution_ratio: Option<f64>,
     pub top_holder_type: String,
@@ -36,6 +40,10 @@ pub struct HolderReport {
     pub notice_date: Option<String>,
     pub holding_ratio: Option<f64>,
     pub holding_ratio_change: Option<f64>,
+    #[serde(default)]
+    pub float_shares: Option<f64>,
+    #[serde(default)]
+    pub float_shares_change: Option<f64>,
     pub top_holder_ratio: Option<f64>,
     pub institution_ratio: Option<f64>,
     pub top_holder_type: String,
@@ -51,6 +59,10 @@ pub struct HolderInfo {
     pub timeline: Vec<HolderPoint>,
     pub reports: Vec<HolderReport>,
     pub holding_ratio: Option<f64>,
+    #[serde(default)]
+    pub float_shares: Option<f64>,
+    #[serde(default)]
+    pub float_shares_change: Option<f64>,
     pub top_holder_ratio: Option<f64>,
     pub institution_ratio: Option<f64>,
     pub top_holder_type: String,

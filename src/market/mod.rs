@@ -13,6 +13,7 @@ mod time;
 mod tonghuashun;
 mod util;
 
+use self::bars::{append_period_bar_from_daily, append_quote_bar, needs_period_bar};
 pub(crate) use holders::{fetch_eastmoney_holders, normalize_holder_info_changes};
 pub use company::{fetch_company_overview, fetch_company_person};
 pub use events::fetch_company_events;
@@ -590,7 +591,7 @@ async fn fetch_market_data_inner(
         handle.abort();
     }
 
-    match (primary_res, check_res) {
+    let mut result = match (primary_res, check_res) {
         (Ok(mut primary), Ok(mut check)) => {
             if check.source == primary.source
                 && let Some(alternate) = check_list.iter().find_map(|&provider| {
@@ -697,7 +698,80 @@ async fn fetch_market_data_inner(
             primary.verification = Some(builder.finish());
             Ok(primary)
         }
+    };
+    if let Ok(data) = result.as_mut()
+        && let Some(quote) = data.quote.as_ref()
+    {
+        append_quote_bar(
+            &mut data.bars,
+            quote,
+            symbol.market,
+            period,
+            adjust,
+            data.source,
+            limit,
+        );
     }
+    let stale_period = result
+        .as_ref()
+        .is_ok_and(|data| needs_period_bar(&data.bars, data.quote.as_ref(), period));
+    if stale_period {
+        let quote = result.as_ref().ok().and_then(|data| data.quote.clone());
+        let result_source = result.as_ref().ok().map(|data| data.source);
+        let source = result
+            .as_ref()
+            .ok()
+            .and_then(|data| DataSource::parse(Some(data.source)).ok());
+        if let (Some(quote), Some(source), Some(result_source)) = (quote, source, result_source) {
+            let direct = fetch_provider_limited(
+                source,
+                http,
+                symbol,
+                Period::Day,
+                40,
+                adjust,
+                false,
+            )
+            .await;
+            let mut daily = match direct {
+                Ok(daily) if !daily.bars.is_empty() => Some(daily),
+                _ => Box::pin(fetch_market_data_inner(
+                    http,
+                    symbol,
+                    Period::Day,
+                    40,
+                    adjust,
+                    source,
+                    false,
+                ))
+                .await
+                .ok(),
+            };
+            if let Some(daily) = daily.as_mut()
+                && daily.source == result_source
+            {
+                append_quote_bar(
+                    &mut daily.bars,
+                    &quote,
+                    symbol.market,
+                    Period::Day,
+                    adjust,
+                    daily.source,
+                    40,
+                );
+                if let Ok(data) = result.as_mut() {
+                    append_period_bar_from_daily(
+                        &mut data.bars,
+                        &daily.bars,
+                        &quote,
+                        period,
+                        limit,
+                    );
+                }
+            }
+        }
+    }
+    result
 }
 
 pub async fn fetch_quote(

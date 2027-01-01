@@ -12,7 +12,7 @@ use crate::market::time::parse_time_ms;
 use crate::market::util::{fetch_url, field_f64, field_string, value_as_f64};
 use crate::model::{KlineBar, KlineData, Market, MarketData, Period, Quote, QuoteLevel, SymbolInfo};
 
-const QUOTE_FIELDS: &str = "f11,f12,f13,f14,f15,f16,f17,f18,f19,f20,f31,f32,f33,f34,f35,f36,f37,f38,f39,f40,f43,f44,f45,f46,f47,f48,f49,f50,f51,f52,f57,f58,f59,f60,f71,f84,f85,f106,f116,f117,f161,f162,f163,f164,f167,f168,f169,f170,f171,f174,f175,f191,f192,f260,f261,f602";
+const QUOTE_FIELDS: &str = "f11,f12,f13,f14,f15,f16,f17,f18,f19,f20,f31,f32,f33,f34,f35,f36,f37,f38,f39,f40,f43,f44,f45,f46,f47,f48,f49,f50,f51,f52,f57,f58,f59,f60,f71,f84,f85,f106,f116,f117,f124,f161,f162,f163,f164,f167,f168,f169,f170,f171,f174,f175,f191,f192,f260,f261,f602";
 const INDEX_SECID: &str = "1.000300";
 const HISTORY_TTL: Duration = Duration::from_secs(30 * 60);
 const DIVIDEND_TTL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -230,6 +230,22 @@ async fn fetch_eastmoney_quote(http: &reqwest::Client, secid: &str) -> Result<Qu
     parse_eastmoney_quote(secid, data.fields)
 }
 
+fn quote_time(secid: &str, fields: &HashMap<String, Value>) -> Option<String> {
+    let timestamp = field_f64(fields, "f124").filter(|value| *value > 0.0)? as i64;
+    let zone: chrono_tz::Tz = if secid.starts_with("116.") {
+        chrono_tz::Asia::Hong_Kong
+    } else if secid.starts_with("105.")
+        || secid.starts_with("106.")
+        || secid.starts_with("107.")
+    {
+        chrono_tz::America::New_York
+    } else {
+        chrono_tz::Asia::Shanghai
+    };
+    chrono::DateTime::from_timestamp(timestamp, 0)
+        .map(|datetime| datetime.with_timezone(&zone).format("%Y%m%d%H%M%S").to_string())
+}
+
 fn parse_eastmoney_quote(secid: &str, fields: HashMap<String, Value>) -> Result<Quote, String> {
     let decimal = field_f64(&fields, "f59").unwrap_or(2.0).clamp(0.0, 6.0) as i32;
     let scale = 10f64.powi(decimal);
@@ -298,7 +314,7 @@ fn parse_eastmoney_quote(secid: &str, fields: HashMap<String, Value>) -> Result<
         change_pct: ratio_of("f170"),
         volume: field_f64(&fields, "f47"),
         amount: field_f64(&fields, "f48"),
-        time: None,
+        time: quote_time(secid, &fields),
         delayed: false,
         volume_unit: Some(volume_unit),
         avg_price: price_of("f71"),
@@ -474,6 +490,7 @@ fn apply_history(quote: &mut Quote, stats: HistoryStats, market: Market) {
 }
 
 fn merge_quote_metrics(target: &mut Quote, source: Quote) {
+    target.time = target.time.take().or(source.time);
     target.volume_unit = target.volume_unit.take().or(source.volume_unit);
     target.avg_price = target.avg_price.or(source.avg_price);
     target.turnover_rate = target.turnover_rate.or(source.turnover_rate);
@@ -839,6 +856,50 @@ mod tests {
         close(quote.asks[0].volume, 96.0);
         close(quote.asks[4].price, 12.77);
         close(quote.asks[4].volume, 422.0);
+    }
+
+    #[test]
+    fn parses_eastmoney_quote_time_by_market() {
+        let mut fields = HashMap::new();
+        fields.insert(
+            "f124".to_string(),
+            Value::from(
+                NaiveDate::from_ymd_opt(2026, 12, 31)
+                    .unwrap()
+                    .and_hms_opt(5, 50, 53)
+                    .unwrap()
+                    .and_utc()
+                    .timestamp() as f64,
+            ),
+        );
+        assert_eq!(
+            quote_time("1.600000", &fields).as_deref(),
+            Some("20261231135053")
+        );
+        assert_eq!(
+            quote_time("116.00700", &fields).as_deref(),
+            Some("20261231135053")
+        );
+        assert_eq!(
+            quote_time("105.AAPL", &fields).as_deref(),
+            Some("20261231005053")
+        );
+
+        let us_fields = HashMap::from([(
+            "f124".to_string(),
+            Value::from(
+                NaiveDate::from_ymd_opt(2026, 1, 15)
+                    .unwrap()
+                    .and_hms_opt(21, 0, 0)
+                    .unwrap()
+                    .and_utc()
+                    .timestamp() as f64,
+            ),
+        )]);
+        assert_eq!(
+            quote_time("106.BABA", &us_fields).as_deref(),
+            Some("20260115160000")
+        );
     }
 
     #[test]
