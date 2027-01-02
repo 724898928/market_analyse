@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::io::Read;
+use std::time::Duration;
 
 use chrono::Local;
 use flate2::read::GzDecoder;
@@ -9,6 +10,7 @@ use serde_json::{Map, Value};
 use crate::market::cninfo::{
     self, CninfoBalance, CninfoCashflow, CninfoFinancials, CninfoIncome, CninfoIntro,
 };
+use crate::market::company_analysis::build_company_analysis;
 use crate::market::eastmoney::decode_eastmoney_text;
 use crate::market::holders::eastmoney_secucode;
 use crate::market::util::{value_as_f64, value_as_string};
@@ -120,6 +122,118 @@ struct ParsedBusiness {
     review: Option<BusinessReview>,
 }
 
+struct StatementBatch {
+    date: String,
+    reports: Vec<StatementReport>,
+    errors: Vec<String>,
+}
+
+struct EastmoneyFinData {
+    company_kind: CompanyKind,
+    indicators_em: Result<Vec<FinancialIndicator>, String>,
+    statement_batches: Vec<StatementBatch>,
+}
+
+async fn fetch_statement_batch(
+    http: &reqwest::Client,
+    em_code: &str,
+    company_kind: CompanyKind,
+    date: &str,
+) -> StatementBatch {
+    let (balance, income, cashflow) = tokio::join!(
+        fetch_statement(http, StatementKind::Balance, em_code, company_kind, date),
+        fetch_statement(http, StatementKind::Income, em_code, company_kind, date),
+        fetch_statement(http, StatementKind::Cashflow, em_code, company_kind, date),
+    );
+    let mut reports = Vec::new();
+    let mut errors = Vec::new();
+    for result in [balance, income, cashflow] {
+        match result {
+            Ok(report) => reports.push(report),
+            Err(error) => errors.push(error),
+        }
+    }
+    StatementBatch {
+        date: date.to_string(),
+        reports,
+        errors,
+    }
+}
+
+async fn fetch_statement_batches(
+    http: &reqwest::Client,
+    em_code: &str,
+    company_kind: CompanyKind,
+    dates: &[String],
+) -> Vec<StatementBatch> {
+    match dates {
+        [] => Vec::new(),
+        [first] => vec![fetch_statement_batch(http, em_code, company_kind, first).await],
+        [first, second, ..] => {
+            let (first_batch, second_batch) = tokio::join!(
+                fetch_statement_batch(http, em_code, company_kind, first),
+                fetch_statement_batch(http, em_code, company_kind, second),
+            );
+            vec![first_batch, second_batch]
+        }
+    }
+}
+
+fn company_kind_from_type_value(value: &Value) -> Option<CompanyKind> {
+    value
+        .get("companyType")
+        .and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+        })
+        .map(CompanyKind::from_type)
+}
+
+async fn fetch_eastmoney_fin_bundle(
+    http: &reqwest::Client,
+    company_type_url: &str,
+    indicator_url: &str,
+    em_code: &str,
+) -> EastmoneyFinData {
+    let (company_type_res, indicator_res) = tokio::join!(
+        fetch_json(http, company_type_url),
+        fetch_json(http, indicator_url),
+    );
+    let indicators_em = indicator_res.map(|value| parse_indicators(&value));
+    let company_kind = company_type_res
+        .ok()
+        .and_then(|value| company_kind_from_type_value(&value))
+        .or_else(|| {
+            indicators_em
+                .as_ref()
+                .ok()
+                .and_then(|items| items.first())
+                .and_then(|item| CompanyKind::from_org_type(&item.org_type))
+        })
+        .unwrap_or(CompanyKind::General);
+    let mut candidate_dates: Vec<String> = indicators_em
+        .as_ref()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| item.report_date.clone())
+                .filter(|date| !date.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    candidate_dates.sort_by(|a, b| b.cmp(a));
+    candidate_dates.dedup();
+    candidate_dates.truncate(2);
+    let statement_batches =
+        fetch_statement_batches(http, em_code, company_kind, &candidate_dates).await;
+    EastmoneyFinData {
+        company_kind,
+        indicators_em,
+        statement_batches,
+    }
+}
+
 pub async fn fetch_company_overview(
     http: &reqwest::Client,
     symbol_info: &SymbolInfo,
@@ -141,14 +255,94 @@ pub async fn fetch_company_overview(
     let indicator_url = format!("{INDICATOR_URL}?type=0&code={em_code}");
     let business_url = format!("{BUSINESS_URL}?code={em_code}");
 
-    let (survey_res, company_type_res, indicator_res, business_res, cninfo_intro_res, cninfo_fin_res) = tokio::join!(
-        fetch_json(http, &survey_url),
-        fetch_json(http, &company_type_url),
-        fetch_json(http, &indicator_url),
-        fetch_json(http, &business_url),
-        cninfo::fetch_cninfo_intro(http, symbol_info),
-        cninfo::fetch_cninfo_financials(http, symbol_info),
+    let survey_task = {
+        let http = http.clone();
+        let survey_url = survey_url.clone();
+        tokio::spawn(async move { fetch_json(&http, &survey_url).await })
+    };
+    let business_task = {
+        let http = http.clone();
+        let business_url = business_url.clone();
+        tokio::spawn(async move { fetch_json(&http, &business_url).await })
+    };
+    let cninfo_intro_task = {
+        let http = http.clone();
+        let symbol_info = symbol_info.clone();
+        tokio::spawn(async move { cninfo::fetch_cninfo_intro(&http, &symbol_info).await })
+    };
+    let cninfo_fin_task = {
+        let http = http.clone();
+        let symbol_info = symbol_info.clone();
+        tokio::spawn(async move { cninfo::fetch_cninfo_financials(&http, &symbol_info).await })
+    };
+    let eastmoney_fin_task = {
+        let http = http.clone();
+        let company_type_url = company_type_url.clone();
+        let indicator_url = indicator_url.clone();
+        let em_code = em_code.clone();
+        tokio::spawn(async move {
+            fetch_eastmoney_fin_bundle(&http, &company_type_url, &indicator_url, &em_code).await
+        })
+    };
+    let market_task = {
+        let http = http.clone();
+        let symbol_info = symbol_info.clone();
+        tokio::spawn(async move {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                super::fetch_company_market_snapshot(&http, &symbol_info),
+            )
+            .await
+        })
+    };
+    let (
+        survey_handle,
+        business_handle,
+        cninfo_intro_handle,
+        cninfo_fin_handle,
+        eastmoney_fin_handle,
+        market_handle,
+    ) = tokio::join!(
+        survey_task,
+        business_task,
+        cninfo_intro_task,
+        cninfo_fin_task,
+        eastmoney_fin_task,
+        market_task,
     );
+    let survey_res = match survey_handle {
+        Ok(result) => result,
+        Err(error) => Err(format!("查询任务异常: {error}")),
+    };
+    let business_res = match business_handle {
+        Ok(result) => result,
+        Err(error) => Err(format!("查询任务异常: {error}")),
+    };
+    let cninfo_intro_res = match cninfo_intro_handle {
+        Ok(result) => result,
+        Err(error) => Err(format!("查询任务异常: {error}")),
+    };
+    let cninfo_fin_res = match cninfo_fin_handle {
+        Ok(result) => result,
+        Err(error) => Err(format!("查询任务异常: {error}")),
+    };
+    let eastmoney_fin = match eastmoney_fin_handle {
+        Ok(data) => data,
+        Err(error) => EastmoneyFinData {
+            company_kind: CompanyKind::General,
+            indicators_em: Err(format!("查询任务异常: {error}")),
+            statement_batches: Vec::new(),
+        },
+    };
+    let EastmoneyFinData {
+        company_kind,
+        indicators_em: indicator_result,
+        statement_batches,
+    } = eastmoney_fin;
+    let market_data = market_handle
+        .ok()
+        .and_then(|result| result.ok())
+        .and_then(|result| result.ok());
 
     let mut warnings = Vec::new();
     let mut official_errors = Vec::new();
@@ -191,8 +385,8 @@ pub async fn fetch_company_overview(
         ));
     }
 
-    let indicators_em = match indicator_res {
-        Ok(value) => parse_indicators(&value),
+    let indicators_em = match indicator_result {
+        Ok(indicators) => indicators,
         Err(error) => {
             warnings.push(format!("主要财务指标获取失败：{error}"));
             Vec::new()
@@ -207,25 +401,6 @@ pub async fn fetch_company_overview(
     {
         warnings.push("主要财务指标暂不可用".to_string());
     }
-
-    let company_kind = company_type_res
-        .ok()
-        .and_then(|value| {
-            value
-                .get("companyType")
-                .and_then(|value| {
-                    value
-                        .as_i64()
-                        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-                })
-        })
-        .map(CompanyKind::from_type)
-        .or_else(|| {
-            indicators
-                .first()
-                .and_then(|item| CompanyKind::from_org_type(&item.org_type))
-        })
-        .unwrap_or(CompanyKind::General);
 
     let parsed_business = match business_res {
         Ok(value) => Some(parse_business(&value)),
@@ -280,27 +455,28 @@ pub async fn fetch_company_overview(
 
     let mut statements = Vec::new();
     let mut last_statement_errors = Vec::new();
+    let mut statement_batches = statement_batches;
     for date in candidate_dates.iter().take(2) {
-        let (balance, income, cashflow) = tokio::join!(
-            fetch_statement(http, StatementKind::Balance, &em_code, company_kind, date),
-            fetch_statement(http, StatementKind::Income, &em_code, company_kind, date),
-            fetch_statement(http, StatementKind::Cashflow, &em_code, company_kind, date),
-        );
-        let mut reports = Vec::new();
-        let mut errors = Vec::new();
-        for result in [balance, income, cashflow] {
-            match result {
-                Ok(report) => reports.push(report),
-                Err(error) => errors.push(error),
-            }
-        }
-        if !reports.is_empty() {
-            statements = reports;
-            warnings.extend(errors.into_iter().map(|error| format!("财务报表：{error}")));
+        let batch = if let Some(index) = statement_batches
+            .iter()
+            .position(|batch| batch.date == *date)
+        {
+            statement_batches.remove(index)
+        } else {
+            fetch_statement_batch(http, &em_code, company_kind, date).await
+        };
+        if !batch.reports.is_empty() {
+            statements = batch.reports;
+            warnings.extend(
+                batch
+                    .errors
+                    .into_iter()
+                    .map(|error| format!("财务报表：{error}")),
+            );
             last_statement_errors.clear();
             break;
         }
-        last_statement_errors = errors;
+        last_statement_errors = batch.errors;
     }
     let eastmoney_statements_available = !statements.is_empty();
     let mut statements_synthesized = false;
@@ -409,7 +585,7 @@ pub async fn fetch_company_overview(
         "东方财富 F10".to_string()
     };
 
-    Ok(CompanyOverview {
+    let mut overview = CompanyOverview {
         symbol: symbol.to_string(),
         code: profile.code.clone(),
         fetched_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
@@ -421,8 +597,17 @@ pub async fn fetch_company_overview(
         business_segments,
         business_review,
         warnings,
+        analysis: None,
         verification,
-    })
+    };
+    let quote = market_data.as_ref().and_then(|data| data.quote.as_ref());
+    let bars = market_data
+        .as_ref()
+        .map(|data| data.bars.as_slice())
+        .unwrap_or(&[]);
+    let analysis = build_company_analysis(&overview, quote, bars);
+    overview.analysis = Some(analysis);
+    Ok(overview)
 }
 
 fn apply_official_text(target: &mut String, value: &str) {
@@ -2385,5 +2570,14 @@ mod tests {
             CompanyKind::from_org_type("银行").map(CompanyKind::label),
             Some("银行")
         );
+        assert_eq!(
+            company_kind_from_type_value(&json!({"companyType": 3})).map(CompanyKind::label),
+            Some("银行")
+        );
+        assert_eq!(
+            company_kind_from_type_value(&json!({"companyType": "2"})).map(CompanyKind::label),
+            Some("保险")
+        );
+        assert!(company_kind_from_type_value(&json!({"companyType": null})).is_none());
     }
 }

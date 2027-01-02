@@ -1109,6 +1109,94 @@
       background: rgba(59, 130, 246, 0.07); color: #dbeafe; font-size: 13px; line-height: 1.85; word-break: break-word;
     }
     .company-empty { padding: 18px 0; color: var(--muted); font-size: 12px; text-align: center; }
+    .company-analysis { display: flex; flex-direction: column; gap: 12px; }
+    .analysis-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+    .analysis-verdict {
+      padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.01));
+    }
+    .analysis-verdict-label { margin-bottom: 6px; color: var(--muted); font-size: 11px; }
+    .analysis-verdict-value {
+      display: flex; align-items: baseline; gap: 4px; min-height: 32px; color: #f8fafc;
+      font-size: 26px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums;
+    }
+    .analysis-verdict-value > span.unit { color: var(--muted); font-size: 12px; font-weight: 600; }
+    .analysis-verdict-hint { margin-top: 6px; color: #6b7280; font-size: 11px; line-height: 1.5; }
+    .analysis-badge {
+      display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid transparent;
+      border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap;
+    }
+    .analysis-badge.health-good { border-color: rgba(74, 222, 128, 0.32); background: rgba(74, 222, 128, 0.1); color: #86efac; }
+    .analysis-badge.health-watch { border-color: rgba(250, 204, 21, 0.34); background: rgba(250, 204, 21, 0.1); color: #fde68a; }
+    .analysis-badge.health-risk { border-color: rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.12); color: #fca5a5; }
+    .analysis-badge.health-neutral { border-color: rgba(147, 197, 253, 0.3); background: rgba(147, 197, 253, 0.1); color: #93c5fd; }
+    .analysis-badge.trend-up, .analysis-badge.stock-strong, .analysis-badge.stock-positive {
+      border-color: rgba(248, 113, 113, 0.38); background: rgba(248, 113, 113, 0.12); color: #fca5a5;
+    }
+    .analysis-badge.trend-flat, .analysis-badge.stock-neutral {
+      border-color: rgba(147, 197, 253, 0.3); background: rgba(147, 197, 253, 0.1); color: #93c5fd;
+    }
+    .analysis-badge.trend-down, .analysis-badge.stock-negative, .analysis-badge.stock-weak {
+      border-color: rgba(74, 222, 128, 0.32); background: rgba(74, 222, 128, 0.1); color: #86efac;
+    }
+    .analysis-badge.trend-neutral { border-color: rgba(156, 163, 175, 0.3); background: rgba(156, 163, 175, 0.1); color: #cbd5e1; }
+    .analysis-summary {
+      margin: 0; padding: 10px 12px; border-left: 3px solid #facc15; border-radius: 0 8px 8px 0;
+      background: rgba(250, 204, 21, 0.055); color: #cbd5e1; font-size: 13px; line-height: 1.8; word-break: break-word;
+    }
+    .analysis-section-title { color: #fcd34d; font-size: 13px; font-weight: 700; }
+    .analysis-dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .analysis-dim {
+      min-width: 0; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 10px; background: rgba(11, 18, 32, 0.48);
+    }
+    .analysis-dim-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #e2e8f0; font-size: 13px; font-weight: 700; }
+    .analysis-dim-score { color: #facc15; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .analysis-dim-score span { color: var(--muted); font-size: 11px; font-weight: 500; }
+    .analysis-dim-bar { height: 6px; margin: 7px 0 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+    .analysis-dim-bar i { display: block; height: 100%; border-radius: 999px; }
+    .analysis-dim-bar i.high { background: linear-gradient(90deg, #f59e0b, #facc15); }
+    .analysis-dim-bar i.mid { background: linear-gradient(90deg, #3b82f6, #93c5fd); }
+    .analysis-dim-bar i.low { background: linear-gradient(90deg, #ef4444, #f87171); }
+    .analysis-dim-level { color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .analysis-dim-summary { margin-top: 5px; color: #94a3b8; font-size: 11px; line-height: 1.65; word-break: break-word; }
+    .analysis-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    .analysis-list {
+      min-width: 0; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 10px; background: rgba(11, 18, 32, 0.4);
+    }
+    .analysis-list-title { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: #e2e8f0; font-size: 13px; font-weight: 700; }
+    .analysis-count { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+    .analysis-count.risk { background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
+    .analysis-count.good { background: rgba(250, 204, 21, 0.12); color: #fde68a; }
+    .analysis-finding { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.05); }
+    .analysis-finding:first-of-type { border-top: 0; }
+    .analysis-finding-badge { flex: 0 0 auto; margin-top: 1px; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 1.5; }
+    .analysis-finding.risk .analysis-finding-badge { background: rgba(248, 113, 113, 0.2); color: #fecaca; }
+    .analysis-finding.watch .analysis-finding-badge { background: rgba(250, 204, 21, 0.15); color: #fde68a; }
+    .analysis-finding.positive .analysis-finding-badge { background: rgba(251, 146, 60, 0.16); color: #fdba74; }
+    .analysis-finding-body { min-width: 0; }
+    .analysis-finding-title { color: #e2e8f0; font-size: 12px; font-weight: 600; line-height: 1.5; }
+    .analysis-finding-detail { margin-top: 2px; color: #94a3b8; font-size: 11px; line-height: 1.65; word-break: break-word; }
+    .analysis-empty-inline { padding: 8px 0; color: #6b7280; font-size: 12px; }
+    .analysis-stock {
+      padding: 11px 12px; border: 1px solid rgba(250, 204, 21, 0.28); border-radius: 10px;
+      background: linear-gradient(180deg, rgba(250, 204, 21, 0.06), rgba(11, 18, 32, 0.45));
+    }
+    .analysis-stock-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .analysis-stock-title { color: #fde68a; font-size: 14px; font-weight: 800; }
+    .analysis-stock-horizon { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
+    .analysis-stock-sub { margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .analysis-stock-sub b { color: #facc15; }
+    .analysis-stock .analysis-badge { padding: 3px 11px; font-size: 15px; }
+    .analysis-stock-summary { margin-top: 8px; color: #cbd5e1; font-size: 12px; line-height: 1.75; word-break: break-word; }
+    .analysis-stock-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 16px; margin-top: 8px; }
+    .analysis-stock-col-title { margin-bottom: 3px; color: #fcd34d; font-size: 12px; font-weight: 700; }
+    .analysis-bullets { margin: 0; padding-left: 18px; color: #94a3b8; font-size: 11px; line-height: 1.7; }
+    .analysis-bullets li { margin: 3px 0; word-break: break-word; }
+    .analysis-disclaimer { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(255, 255, 255, 0.08); color: #6b7280; font-size: 11px; line-height: 1.6; }
+    .analysis-notes { display: flex; flex-direction: column; gap: 3px; }
+    .analysis-note { color: #6b7280; font-size: 11px; line-height: 1.65; word-break: break-word; }
     .company-disclaimer { margin: 0; padding: 0 4px 8px; color: #6b7280; font-size: 11px; line-height: 1.7; text-align: center; }
     .company-person-link {
       display: inline; height: auto; padding: 0; border: 0; border-radius: 4px;
@@ -1491,10 +1579,10 @@
       </label>
       <label>数据源
         <select id="source">
-          <option value="auto">自动（多源校验与降级）</option>
+          <option value="auto" selected>自动（多源校验与降级）</option>
           <option value="ths">同花顺</option>
           <option value="tencent">腾讯行情</option>
-          <option value="eastmoney" selected>东方财富</option>
+          <option value="eastmoney">东方财富</option>
           <option value="sina">新浪财经（仅A股不复权）</option>
         </select>
       </label>
@@ -1818,6 +1906,14 @@
     <div id="companyBody" class="company-body hidden">
       <section class="panel">
         <div class="chart-head">
+          <h2>公司现状分析 <span id="companyAnalysisTag" class="company-sub"></span></h2>
+          <span class="hint">规则化财务与趋势评估 · 经营状态 / 发展趋势 / 股市走向仅供研究参考</span>
+        </div>
+        <div id="companyAnalysis"></div>
+      </section>
+
+      <section class="panel">
+        <div class="chart-head">
           <h2>核心财务指标 <span id="companyReportTag" class="company-sub"></span></h2>
           <span class="hint">金色卡片为关键指标 · 同比涨跌红涨绿跌 · 银行 / 保险 / 证券不套用普通企业负债率提示</span>
         </div>
@@ -1949,6 +2045,7 @@
     let lastZoomKey = '';
     let historySeq = 0;
     let intradaySeq = 0;
+    let holderSeq = 0;
     let lastZoom = null;
     let chipState = null;
     let chipZoomBound = false;
@@ -2363,6 +2460,7 @@
       loading = true;
       $('load').disabled = true;
       setStatus('正在获取行情数据…', 'loading');
+      loadIntraday(query);
       try {
         const response = await fetch('/api/kline?' + params.toString());
         let data;
@@ -2382,6 +2480,8 @@
         }
         lastLoadedQuery = query;
         render(data);
+        const holderToken = ++holderSeq;
+        if (!data.holder) loadHolder(data, holderToken);
         const source = SOURCE_LABELS[data.source] || data.source;
         const quoteNote = data.quote ? '' : ' · 实时报价暂不可用';
         const adjustNote = data.adjust_note ? ' · ' + data.adjust_note : '';
@@ -2390,14 +2490,40 @@
           ' · ' + data.bars.length + ' 根K线 · 数据源：' + source + adjustNote + quoteNote,
           'ok'
         );
-        loadIntraday(query);
       } catch (error) {
+        intradaySeq += 1;
         setStatus('加载失败：' + error.message, 'error');
         clearIntraday('未加载');
       } finally {
         loading = false;
         $('load').disabled = false;
       }
+    }
+
+    async function loadHolder(data, seq) {
+      const symbol = String(data.symbol || '').trim();
+      if (!/^(sh|sz|bj)\d{6}$/i.test(symbol)) return;
+      try {
+        const response = await fetch('/api/holders?symbol=' + encodeURIComponent(symbol));
+        if (!response.ok) return;
+        const holder = await response.json();
+        if (seq !== holderSeq || !klineRenderArgs || klineRenderArgs.data !== data) return;
+        const dates = data.bars.map((bar) => bar.date);
+        renderHolder(holder, dates);
+        if (holder && holder.dealer_type && charts && charts.kline) {
+          const option = charts.kline.getOption();
+          const zoom = option.dataZoom && option.dataZoom[0];
+          renderKline(
+            data,
+            dates,
+            klineRenderArgs.closes,
+            klineRenderArgs.ohlc,
+            klineRenderArgs.volumes,
+            zoom && isFinite(zoom.start) ? zoom.start : klineRenderArgs.start,
+            zoom && isFinite(zoom.end) ? zoom.end : klineRenderArgs.end
+          );
+        }
+      } catch {}
     }
 
     async function loadIntraday(query) {
@@ -6605,6 +6731,138 @@
       container.classList.remove('hidden');
     }
 
+    function companyAnalysisFindingHtml(item, positive) {
+      const finding = item || {};
+      const severity = positive ? 'positive' : (finding.severity === 'risk' ? 'risk' : 'watch');
+      const badge = severity === 'risk' ? '风险' : (severity === 'positive' ? '亮点' : '关注');
+      const detail = String(finding.detail || '').trim();
+      return '<div class="analysis-finding ' + severity + '">' +
+        '<span class="analysis-finding-badge">' + badge + '</span>' +
+        '<div class="analysis-finding-body">' +
+        '<div class="analysis-finding-title">' + escapeHtml(finding.title || '-') + '</div>' +
+        (detail ? '<div class="analysis-finding-detail">' + escapeHtml(detail) + '</div>' : '') +
+        '</div></div>';
+    }
+
+    function companyAnalysisListHtml(items, positive) {
+      if (!items.length) {
+        return '<div class="analysis-empty-inline">' +
+          (positive ? '暂未识别到明显向好信号' : '暂未识别到明显经营问题') + '</div>';
+      }
+      return items.map((item) => companyAnalysisFindingHtml(item, positive)).join('');
+    }
+
+    function companyAnalysisDimensionHtml(item) {
+      const dim = item || {};
+      const number = Number(dim.score);
+      const score = Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number))) : 0;
+      const tone = score >= 70 ? 'high' : (score >= 50 ? 'mid' : 'low');
+      const summary = String(dim.summary || '').trim();
+      return '<div class="analysis-dim">' +
+        '<div class="analysis-dim-head"><span>' + escapeHtml(dim.label || '-') + '</span>' +
+        '<span class="analysis-dim-score">' + score + '<span>/100</span></span></div>' +
+        '<div class="analysis-dim-bar"><i class="' + tone + '" style="width:' + score + '%"></i></div>' +
+        '<div class="analysis-dim-level">' + escapeHtml(dim.level || '暂无评级') + '</div>' +
+        (summary ? '<div class="analysis-dim-summary">' + escapeHtml(summary) + '</div>' : '') +
+        '</div>';
+    }
+
+    function companyAnalysisBulletsHtml(items, emptyText) {
+      if (!items.length) return '<div class="analysis-empty-inline">' + emptyText + '</div>';
+      return '<ul class="analysis-bullets">' +
+        items.map((item) => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>';
+    }
+
+    function renderCompanyAnalysis(data) {
+      const container = $('companyAnalysis');
+      const tag = $('companyAnalysisTag');
+      if (!container) return;
+      const analysis = data && data.analysis;
+      if (!analysis) {
+        if (tag) tag.textContent = '';
+        container.innerHTML = '<div class="company-empty">暂无公司现状分析数据</div>';
+        return;
+      }
+      if (tag) tag.textContent = analysis.as_of ? '截至 ' + analysis.as_of : '';
+      const clampScore = (value) => {
+        const number = Number(value);
+        return Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number))) : 0;
+      };
+      const healthLevels = ['good', 'watch', 'risk', 'neutral'];
+      const trendLevels = ['up', 'flat', 'down', 'neutral'];
+      const stockLevels = ['strong', 'positive', 'neutral', 'negative', 'weak'];
+      const healthLevel = healthLevels.includes(analysis.health_level) ? analysis.health_level : 'neutral';
+      const trendLevel = trendLevels.includes(analysis.trend_level) ? analysis.trend_level : 'neutral';
+      const stock = analysis.stock_view || {};
+      const stockLevel = stockLevels.includes(stock.level) ? stock.level : 'neutral';
+      const score = clampScore(analysis.score);
+      const stockScore = clampScore(stock.score);
+      const dimensions = Array.isArray(analysis.dimensions) ? analysis.dimensions : [];
+      const issues = Array.isArray(analysis.issues) ? analysis.issues : [];
+      const positives = Array.isArray(analysis.positives) ? analysis.positives : [];
+      const reasons = Array.isArray(stock.reasons)
+        ? stock.reasons.map((item) => String(item || '').trim()).filter(Boolean) : [];
+      const risks = Array.isArray(stock.risks)
+        ? stock.risks.map((item) => String(item || '').trim()).filter(Boolean) : [];
+      const notes = Array.isArray(analysis.notes)
+        ? analysis.notes.map((item) => String(item || '').trim()).filter(Boolean) : [];
+
+      let html = '<div class="company-analysis">';
+      html += '<div class="analysis-overview">';
+      html += '<div class="analysis-verdict"><div class="analysis-verdict-label">综合评分</div>' +
+        '<div class="analysis-verdict-value">' + score + '<span class="unit">/100</span></div>' +
+        '<div class="analysis-verdict-hint">成长、盈利、现金、偿债与趋势的规则化综合评分</div></div>';
+      html += '<div class="analysis-verdict"><div class="analysis-verdict-label">经营状态</div>' +
+        '<div class="analysis-verdict-value"><span class="analysis-badge health-' + healthLevel + '">' +
+        escapeHtml(analysis.health || '数据不足') + '</span></div>' +
+        '<div class="analysis-verdict-hint">经营状态由综合评分、风险项数量与盈利质量共同判定</div></div>';
+      html += '<div class="analysis-verdict"><div class="analysis-verdict-label">发展趋势</div>' +
+        '<div class="analysis-verdict-value"><span class="analysis-badge trend-' + trendLevel + '">' +
+        escapeHtml(analysis.trend || '无法判断') + '</span></div>' +
+        '<div class="analysis-verdict-hint">与上年同期报告期比较经营指标变化</div></div>';
+      html += '<div class="analysis-verdict"><div class="analysis-verdict-label">股市走向预测</div>' +
+        '<div class="analysis-verdict-value"><span class="analysis-badge stock-' + stockLevel + '">' +
+        escapeHtml(stock.direction || '暂无判断') + '</span></div>' +
+        '<div class="analysis-verdict-hint">' + escapeHtml(stock.horizon || '未来1-3个月') +
+        ' · 模型评分 ' + stockScore + '/100</div></div>';
+      html += '</div>';
+      html += '<p class="analysis-summary">' + escapeHtml(analysis.summary || '暂无分析摘要') + '</p>';
+      if (dimensions.length) {
+        html += '<div class="analysis-section-title">经营维度评分</div>' +
+          '<div class="analysis-dims">' + dimensions.map(companyAnalysisDimensionHtml).join('') + '</div>';
+      }
+      html += '<div class="analysis-lists">' +
+        '<div class="analysis-list"><div class="analysis-list-title">经营问题与风险' +
+        '<span class="analysis-count risk">' + issues.length + '</span></div>' +
+        companyAnalysisListHtml(issues, false) + '</div>' +
+        '<div class="analysis-list"><div class="analysis-list-title">向好信号与亮点' +
+        '<span class="analysis-count good">' + positives.length + '</span></div>' +
+        companyAnalysisListHtml(positives, true) + '</div>' +
+        '</div>';
+      html += '<div class="analysis-stock"><div class="analysis-stock-head"><div>' +
+        '<div class="analysis-stock-title">股市走向预测<span class="analysis-stock-horizon">' +
+        escapeHtml(stock.horizon || '未来1-3个月') + '</span></div>' +
+        '<div class="analysis-stock-sub">规则化评分 <b>' + stockScore + '</b> / 100 · 基本面' +
+        (stock.technical && stock.technical.available ? ' + 技术面' : '') + '</div></div>' +
+        '<span class="analysis-badge stock-' + stockLevel + '">' +
+        escapeHtml(stock.direction || '暂无判断') + '</span></div>' +
+        '<div class="analysis-stock-summary">' + escapeHtml(stock.summary || '暂无股市走向判断') + '</div>' +
+        '<div class="analysis-stock-cols">' +
+        '<div><div class="analysis-stock-col-title">判断依据</div>' +
+        companyAnalysisBulletsHtml(reasons, '暂无判断依据') + '</div>' +
+        '<div><div class="analysis-stock-col-title">风险提示</div>' +
+        companyAnalysisBulletsHtml(risks, '暂无额外风险提示') + '</div>' +
+        '</div>' +
+        (stock.disclaimer ? '<div class="analysis-disclaimer">' + escapeHtml(stock.disclaimer) + '</div>' : '') +
+        '</div>';
+      if (notes.length) {
+        html += '<div class="analysis-notes">' + notes.map((note) =>
+          '<div class="analysis-note">· ' + escapeHtml(note) + '</div>').join('') + '</div>';
+      }
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
     function renderCompanyMetrics(latest, data) {
       const container = $('companyMetricCards');
       const tagParts = latest
@@ -7150,6 +7408,7 @@
           : (statements[0] ? statements[0].kind : '');
       }
       renderCompanyAlerts(data, latest);
+      renderCompanyAnalysis(data);
       renderCompanyMetrics(latest, data);
       renderCompanyTrend(indicators);
       renderCompanyBusiness(data);
@@ -7191,7 +7450,7 @@
       renderVerification('companyVerification', null);
       $('companyGo').disabled = true;
       $('companyRefresh').disabled = true;
-      setCompanyStatus('正在获取 ' + typed + ' 的公司情况（概况、主营构成、经营评述与财务报表）…', 'loading');
+      setCompanyStatus('正在获取 ' + typed + ' 的公司情况（概况、主营构成、经营评述、财务报表与现状分析）…', 'loading');
       try {
         const response = await fetch('/api/company?symbol=' + encodeURIComponent(typed));
         let data;

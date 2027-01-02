@@ -1,6 +1,7 @@
 mod bars;
 pub(crate) mod cninfo;
 mod company;
+mod company_analysis;
 mod eastmoney;
 mod events;
 mod holders;
@@ -32,8 +33,10 @@ use crate::model::{
 type ProviderResult = Result<MarketData, String>;
 
 const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
-const QUOTE_ENRICH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+const QUOTE_ENRICH_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+const QUOTE_PRELOAD_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
 const HEDGE_DELAY: std::time::Duration = std::time::Duration::from_millis(600);
+const COMPANY_MARKET_FAST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub async fn fetch_market_data(
     http: &reqwest::Client,
@@ -55,6 +58,23 @@ pub async fn fetch_market_bars(
     source: DataSource,
 ) -> Result<MarketData, String> {
     fetch_market_data_inner(http, symbol, period, limit, adjust, source, false).await
+}
+
+pub(crate) async fn fetch_company_market_snapshot(
+    http: &reqwest::Client,
+    symbol: &SymbolInfo,
+) -> Result<MarketData, String> {
+    let fast = tokio::time::timeout(
+        COMPANY_MARKET_FAST_TIMEOUT,
+        tencent::fetch_tencent_market_data(http, symbol, Period::Day, 90, 1, true),
+    )
+    .await;
+    if let Ok(Ok(data)) = fast
+        && !data.bars.is_empty()
+    {
+        return Ok(data);
+    }
+    fetch_market_data(http, symbol, Period::Day, 90, 1, DataSource::Auto).await
 }
 
 fn provider_order(source: DataSource) -> &'static [DataSource] {
@@ -269,12 +289,7 @@ async fn fetch_chain(
             let earlier_completed = order[..index]
                 .iter()
                 .all(|provider| completed.contains_key(provider));
-            let preferred_failed = matches!(completed.get(&order[0]), Some(Err(_)));
-            if index == 0
-                || hedge_expired
-                || earlier_completed
-                || (preferred_failed && hedge.is_some())
-            {
+            if index == 0 || hedge_expired || earlier_completed {
                 let errors = chain_errors(order, &completed, index);
                 return (Ok(data), errors, completed);
             }
@@ -539,7 +554,7 @@ async fn fetch_market_data_inner(
         }));
     }
     drop(results_tx);
-    let preload_handle = if with_quote {
+    let preload_handle = if with_quote && symbol.market != crate::model::Market::AShare {
         let http = http.clone();
         let symbol = symbol.clone();
         let with_metrics = matches!(
@@ -547,26 +562,25 @@ async fn fetch_market_data_inner(
             DataSource::Auto | DataSource::Tonghuashun | DataSource::Sina
         );
         Some(tokio::spawn(async move {
-            tokio::time::timeout(
-                QUOTE_ENRICH_TIMEOUT,
-                eastmoney::preload_quote(&http, &symbol, with_metrics),
-            )
-            .await
-            .unwrap_or_default()
+            eastmoney::preload_quote(&http, &symbol, with_metrics).await
         }))
     } else {
         None
     };
-    let primary_hedge = if source == DataSource::Auto {
-        Some(HEDGE_DELAY)
-    } else {
-        None
-    };
+    let primary_hedge = Some(HEDGE_DELAY);
     let primary_task = async {
         let (mut primary_res, primary_errors, _) =
             fetch_chain(order, primary_rx, primary_hedge).await;
         let preload = match preload_handle {
-            Some(handle) => handle.await.unwrap_or_default(),
+            Some(mut handle) => {
+                match tokio::time::timeout(QUOTE_PRELOAD_GRACE, &mut handle).await {
+                    Ok(Ok(preload)) => preload,
+                    _ => {
+                        handle.abort();
+                        eastmoney::QuotePreload::default()
+                    }
+                }
+            }
             None => eastmoney::QuotePreload::default(),
         };
         if let Ok(data) = primary_res.as_mut() {
@@ -856,4 +870,5 @@ mod tests {
         assert_eq!(result.unwrap().source, "eastmoney");
         assert!(errors.is_empty());
     }
+
 }

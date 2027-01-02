@@ -113,6 +113,64 @@ pub struct BusinessReview {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompanyDimension {
+    pub key: String,
+    pub label: String,
+    pub score: u8,
+    pub level: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompanyFinding {
+    pub key: String,
+    pub severity: String,
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompanyTechnicalView {
+    pub available: bool,
+    pub score: u8,
+    pub summary: String,
+    pub close: Option<f64>,
+    pub ma20: Option<f64>,
+    pub ma60: Option<f64>,
+    pub change_20d: Option<f64>,
+    pub change_60d: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompanyStockOutlook {
+    pub direction: String,
+    pub level: String,
+    pub score: u8,
+    pub horizon: String,
+    pub summary: String,
+    pub reasons: Vec<String>,
+    pub risks: Vec<String>,
+    pub technical: Option<CompanyTechnicalView>,
+    pub disclaimer: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CompanyAnalysis {
+    pub as_of: String,
+    pub score: u8,
+    pub health: String,
+    pub health_level: String,
+    pub trend: String,
+    pub trend_level: String,
+    pub summary: String,
+    pub dimensions: Vec<CompanyDimension>,
+    pub issues: Vec<CompanyFinding>,
+    pub positives: Vec<CompanyFinding>,
+    pub notes: Vec<String>,
+    pub stock_view: CompanyStockOutlook,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PersonCompany {
     pub symbol: String,
     pub code: String,
@@ -173,6 +231,8 @@ pub struct CompanyOverview {
     pub business_segments: Vec<BusinessSegment>,
     pub business_review: Option<BusinessReview>,
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub analysis: Option<CompanyAnalysis>,
     #[serde(default)]
     pub verification: Option<DataVerification>,
 }

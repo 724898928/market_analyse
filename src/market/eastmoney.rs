@@ -400,7 +400,10 @@ pub(crate) async fn enrich_quote(
         merge_quote_metrics(quote, metrics);
     }
     let history = preload.history;
-    let dividend = preload.dividend;
+    let preload_dividend = preload.dividend;
+    let needs_dividend = symbol.market == Market::AShare
+        && quote.dividend_ttm.is_none()
+        && preload_dividend.is_none();
 
     let tencent_symbol = symbol.tencent_symbols.first().cloned();
     let needs_tencent_metrics = needs_metrics && !had_eastmoney_metrics;
@@ -441,8 +444,16 @@ pub(crate) async fn enrich_quote(
             None => None,
         }
     };
-    let (tencent_metrics, tencent_levels, tencent_history) =
-        tokio::join!(tencent_metrics_future, levels_future, history_future);
+    let dividend_future = async {
+        if !needs_dividend {
+            return None;
+        }
+        tokio::time::timeout(Duration::from_millis(700), fetch_dividend_ttm(http, symbol))
+            .await
+            .unwrap_or_default()
+    };
+    let (tencent_metrics, tencent_levels, tencent_history, fetched_dividend) =
+        tokio::join!(tencent_metrics_future, levels_future, history_future, dividend_future);
 
     if let Some(metrics) = tencent_metrics {
         merge_quote_metrics(quote, metrics);
@@ -458,7 +469,7 @@ pub(crate) async fn enrich_quote(
         );
     }
     if quote.dividend_ttm.is_none() {
-        quote.dividend_ttm = dividend;
+        quote.dividend_ttm = preload_dividend.or(fetched_dividend);
     }
     if quote.dividend_yield_ttm.is_none() {
         if let (Some(dividend), Some(price)) = (quote.dividend_ttm, quote.price) {

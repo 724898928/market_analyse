@@ -7,8 +7,10 @@ pub mod quotes;
 pub mod verification;
 
 pub use company::{
-    BusinessItem, BusinessReview, BusinessSegment, CompanyOverview, CompanyPerson, CompanyProfile,
-    FinancialIndicator, PersonCompany, PersonShareChange, StatementReport, StatementRow,
+    BusinessItem, BusinessReview, BusinessSegment, CompanyAnalysis, CompanyDimension,
+    CompanyFinding, CompanyOverview, CompanyPerson, CompanyProfile, CompanyStockOutlook,
+    CompanyTechnicalView, FinancialIndicator, PersonCompany, PersonShareChange, StatementReport,
+    StatementRow,
 };
 pub use events::{
     CompanyEvent, EventAnalysis, EventBoard, EventRunSummary, FetchedEventData, RawEvent,

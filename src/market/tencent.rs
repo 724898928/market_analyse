@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::{Duration as ChronoDuration, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use serde_json::Value;
 
 use crate::market::bars::{align_bar_times, clean_bars, parse_tencent_quote};
@@ -347,123 +347,105 @@ pub(crate) async fn fetch_tencent_history_stats(
     let today = Utc::now()
         .with_timezone(&chrono_tz::Asia::Shanghai)
         .date_naive();
-    let mut end = today;
-    let mut points = Vec::new();
-    for _ in 0..12 {
+    let current_year = today.year();
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut start_year = 1990;
+    while start_year <= current_year {
+        let end_year = (start_year + 2).min(current_year);
         let url = format!(
-            "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tencent_symbol},day,1990-01-01,{},640,qfq",
-            end.format("%Y-%m-%d")
+            "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tencent_symbol},day,{start_year}-01-01,{end_year}-12-31,800,qfq"
         );
-        let bytes = match fetch_url(http, &url).await {
-            Ok(bytes) => bytes,
-            Err(_) if points.is_empty() => return None,
-            Err(_) => break,
+        let http = http.clone();
+        let symbol = tencent_symbol.to_string();
+        tasks.spawn(async move {
+            (
+                false,
+                fetch_tencent_history_window(&http, &url, &symbol, true).await,
+            )
+        });
+        start_year = end_year + 1;
+    }
+    let index_url = format!(
+        "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300,day,1990-01-01,{},640,",
+        today.format("%Y-%m-%d")
+    );
+    let index_http = http.clone();
+    tasks.spawn(async move {
+        (
+            true,
+            fetch_tencent_history_window(&index_http, &index_url, "sh000300", false).await,
+        )
+    });
+    let mut points = Vec::new();
+    let mut index_points = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        let Ok((is_index, Some(window_points))) = joined else {
+            continue;
         };
-        let text = std::str::from_utf8(&bytes).ok()?;
-        let value: Value = serde_json::from_str(text).ok()?;
-        let node = value.get("data")?.get(tencent_symbol)?;
-        let array = node
-            .get("qfqday")
-            .or_else(|| node.get("day"))
-            .and_then(Value::as_array)?;
-        if array.is_empty() {
-            break;
+        if is_index {
+            index_points.extend(window_points);
+        } else {
+            points.extend(window_points);
         }
-        let mut earliest: Option<NaiveDate> = None;
-        for item in array {
-            let Some(parts) = item.as_array() else {
-                continue;
-            };
-            if parts.len() < 6 {
-                continue;
-            }
-            let Some(date) = parts[0].as_str() else {
-                continue;
-            };
-            let (Some(close), Some(high), Some(low)) = (
-                value_as_f64(&parts[2]),
-                value_as_f64(&parts[3]),
-                value_as_f64(&parts[4]),
-            ) else {
-                continue;
-            };
-            let Ok(parsed_date) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
-                continue;
-            };
-            earliest = Some(match earliest {
-                Some(current) if current <= parsed_date => current,
-                _ => parsed_date,
-            });
-            points.push(HistoryPoint {
-                date: date.to_string(),
-                close,
-                high,
-                low,
-            });
-        }
-        if array.len() < 640 {
-            break;
-        }
-        let Some(earliest) = earliest else {
-            break;
-        };
-        let next_end = earliest - ChronoDuration::days(1);
-        if next_end >= end {
-            break;
-        }
-        end = next_end;
     }
     if points.is_empty() {
         return None;
     }
     points.sort_by(|left, right| left.date.cmp(&right.date));
     points.dedup_by(|left, right| left.date == right.date);
+    index_points.sort_by(|left, right| left.date.cmp(&right.date));
+    index_points.dedup_by(|left, right| left.date == right.date);
 
-    let index_url = format!(
-        "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300,day,1990-01-01,{},640,",
-        today.format("%Y-%m-%d")
-    );
-    let mut index_points = Vec::new();
-    if let Ok(bytes) = fetch_url(http, &index_url).await {
-        if let Ok(text) = std::str::from_utf8(&bytes) {
-            if let Ok(value) = serde_json::from_str::<Value>(text) {
-                if let Some(array) = value
-                    .get("data")
-                    .and_then(|data| data.get("sh000300"))
-                    .and_then(|node| node.get("day"))
-                    .and_then(Value::as_array)
-                {
-                    for item in array {
-                        let Some(parts) = item.as_array() else {
-                            continue;
-                        };
-                        if parts.len() < 5 {
-                            continue;
-                        }
-                        let (Some(date), Some(close), Some(high), Some(low)) = (
-                            parts[0].as_str(),
-                            value_as_f64(&parts[2]),
-                            value_as_f64(&parts[3]),
-                            value_as_f64(&parts[4]),
-                        ) else {
-                            continue;
-                        };
-                        index_points.push(HistoryPoint {
-                            date: date.to_string(),
-                            close,
-                            high,
-                            low,
-                        });
-                    }
-                }
-            }
-        }
-    }
     let stats = HistoryStats::from_points(&points, &index_points);
     if let Ok(mut cache) = TENCENT_HISTORY_CACHE.lock() {
         cache.insert(tencent_symbol.to_string(), (Instant::now(), stats));
     }
     Some(stats)
+}
+
+async fn fetch_tencent_history_window(
+    http: &reqwest::Client,
+    url: &str,
+    key: &str,
+    adjusted: bool,
+) -> Option<Vec<HistoryPoint>> {
+    let bytes = fetch_url(http, url).await.ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?;
+    let value: Value = serde_json::from_str(text).ok()?;
+    let node = value.get("data")?.get(key)?;
+    let array = if adjusted {
+        node.get("qfqday").or_else(|| node.get("day"))
+    } else {
+        node.get("day").or_else(|| node.get("qfqday"))
+    }?
+    .as_array()?;
+    let mut points = Vec::with_capacity(array.len());
+    for item in array {
+        let Some(parts) = item.as_array() else {
+            continue;
+        };
+        if parts.len() < 5 {
+            continue;
+        }
+        let (Some(date), Some(close), Some(high), Some(low)) = (
+            parts[0].as_str(),
+            value_as_f64(&parts[2]),
+            value_as_f64(&parts[3]),
+            value_as_f64(&parts[4]),
+        ) else {
+            continue;
+        };
+        if NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+            continue;
+        }
+        points.push(HistoryPoint {
+            date: date.to_string(),
+            close,
+            high,
+            low,
+        });
+    }
+    Some(points)
 }
 
 fn cached_tencent_history(tencent_symbol: &str) -> Option<HistoryStats> {

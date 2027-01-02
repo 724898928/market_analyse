@@ -38,6 +38,12 @@ pub async fn api_holders(
         .map(Json)
 }
 
+pub fn cached_holder_info(symbol_key: &str, freshness: Duration) -> Option<HolderInfo> {
+    let mut cached = prediction::get_holder_cache_with_ttl(symbol_key, freshness)?;
+    normalize_holder_info_changes(&mut cached);
+    Some(cached)
+}
+
 pub async fn load_holder_info(
     http: &reqwest::Client,
     symbol_info: &SymbolInfo,
@@ -45,9 +51,7 @@ pub async fn load_holder_info(
     force: bool,
     freshness: Duration,
 ) -> Option<HolderInfo> {
-    if !force && let Some(mut cached) = prediction::get_holder_cache_with_ttl(symbol_key, freshness)
-    {
-        normalize_holder_info_changes(&mut cached);
+    if !force && let Some(cached) = cached_holder_info(symbol_key, freshness) {
         return Some(cached);
     }
     match fetch_eastmoney_holders(http, symbol_info).await {

@@ -5,7 +5,7 @@ use super::dto::{
     BarOut, DerivOut, IntradayQuery, IntradayResponse, KlineQuery, KlineResponse, LeadersQuery,
     QuoteQuery, SeriesOut,
 };
-use super::holders::load_holder_info;
+use super::holders::cached_holder_info;
 use super::{ApiError, AppState, resolve_symbol_query};
 use crate::control::chip::{DEFAULT_BINS, chip_distribution};
 use crate::control::deriv::{derivatives_sparse, moving_average as moving_average_series};
@@ -47,32 +47,6 @@ pub async fn api_kline(
 
     let symbol_info = parse_symbol(&symbol).map_err(ApiError::BadRequest)?;
     let (adjust_applied, adjust_note) = effective_adjust(symbol_info.market, period, adjust, source);
-    let holder_task = {
-        let http = state.http.clone();
-        let symbol_info = symbol_info.clone();
-        let symbol_key = symbol.clone();
-        tokio::spawn(async move {
-            load_holder_info(
-                &http,
-                &symbol_info,
-                &symbol_key,
-                false,
-                std::time::Duration::from_secs(5 * 60),
-            )
-            .await
-        })
-    };
-    let holder_future = async {
-        match tokio::time::timeout(
-            std::time::Duration::from_millis(1000),
-            holder_task,
-        )
-        .await
-        {
-            Ok(Ok(info)) => info,
-            _ => None,
-        }
-    };
     let (data, holder) = tokio::join!(
         fetch_market_data(
             &state.http,
@@ -82,7 +56,7 @@ pub async fn api_kline(
             adjust_applied,
             source,
         ),
-        holder_future,
+        async { cached_holder_info(&symbol, std::time::Duration::from_secs(5 * 60)) },
     );
     let data = data.map_err(ApiError::Upstream)?;
 
